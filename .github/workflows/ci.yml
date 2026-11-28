@@ -881,9 +881,12 @@ jobs:
   # environment. Offline by construction: conftest.py forces
   # OHCAMEL_QUANT_OFFLINE=1, so every test reads the committed REAL fixtures
   # and nothing here depends on a vendor being up.
+  # The limit: pytest alone ran 12.5 to 19 minutes here over 2026-11-27/28
+  # (2,614 tests, serial; the spread is the runner), so 20 killed three
+  # passing runs in the web step. 40 is twice the slowest run seen.
   quant:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
