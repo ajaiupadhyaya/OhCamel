@@ -1,12 +1,16 @@
 /**
  * Calls | strike | puts. Bid and ask cells are buttons: the ask buys one contract, the bid
  * sells one (a leg on the ticket). OI and volume carry hairline bars behind the numbers;
- * in-the-money cells sit on paper-2; the forward is a rule between strikes.
+ * in-the-money cells sit on paper-2; the forward is a rule between strikes. The whole table is one expiry, so
+ * it takes part in the page's selection as one thing: lit when its expiry is the selection, dim otherwise.
  */
 import { Fragment, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { InfoTip, type InfoProp } from "../../components";
 import { fmtCompact, fmtNum, fmtPct } from "../../lib/format";
+import { selClass } from "../../instrument";
 import { INFO } from "./info";
+import { horizonOf } from "./model";
+import { useVolSel } from "./sel";
 import type { Chain, IvStatus, Quote } from "./types";
 
 export type ChainView = "pricing" | "greeks";
@@ -76,6 +80,7 @@ export function chainRows(c: Chain): RowPair[] {
 
 export function ChainTable({ c, rows, view, onTrade, maxHeight = 600 }: { c: Chain; rows: RowPair[]; view: ChainView; onTrade: (q: Quote, side: "buy" | "sell") => void; maxHeight?: number }) {
   const F = c.slice.forward;
+  const { sel } = useVolSel();
   const cols = COLS[view];
   const wrap = useRef<HTMLDivElement>(null);
   const maxOi = useMemo(() => Math.max(1, ...c.quotes.map((q) => q.open_interest ?? 0)), [c]);
@@ -153,7 +158,7 @@ export function ChainTable({ c, rows, view, onTrade, maxHeight = 600 }: { c: Cha
   const callCols = cols;
   const putCols = [...cols].reverse();
   return (
-    <div className="vx-chain-wrap" ref={wrap} style={{ "--max-h": `${maxHeight}px` } as CSSProperties}>
+    <div className={`vx-chain-wrap ${selClass(sel, c.expiry)}`} {...(horizonOf(sel) == null ? { "data-sel": "" } : {})} ref={wrap} style={{ "--max-h": `${maxHeight}px` } as CSSProperties}>
       <table className="vx-chain">
         <thead>
           <tr className="vx-chain-group">

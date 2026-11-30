@@ -53,7 +53,8 @@
   fill: none;
   stroke: var(--rule-color, var(--ink-3));
   stroke-width: 0.5;
-  opacity: 0.35;
+  /* Full strength: --ink-3 on the dark palette is already the faintest rule, and at 0.35 an idle edge vanished. */
+  opacity: 1;
 }
 .en-flow.near {
   stroke: var(--ink-2);
@@ -68,7 +69,8 @@
 .en-cell text {
   font-family: var(--font-mono);
   font-size: 9.5px;
-  fill: var(--ink-3);
+  /* --ink-2, not --ink-3: on the dark palette --ink-3 is a rule colour and a label set in it cannot be read. */
+  fill: var(--ink-2);
   /* A lit edge may pass behind a label; the halo keeps the label readable. */
   paint-order: stroke;
   stroke: var(--paper);
@@ -80,7 +82,7 @@
 }
 .en-cell-mark {
   fill: none;
-  stroke: var(--ink-3);
+  stroke: var(--ink-2);
   stroke-width: 1;
 }
 .en-cell.input text,
@@ -122,7 +124,7 @@
   border-width: 2px;
 }
 .en-swatch.idle {
-  border-color: var(--ink-3);
+  border-color: var(--ink-2);
 }
 
 .en-legend-focus {
@@ -194,7 +196,7 @@
   height: 3px;
 }
 .en-bar-cap {
-  background: var(--ink-3);
+  background: var(--ink-2);
   margin-bottom: 2px;
 }
 .en-bar-var {
@@ -208,7 +210,7 @@
   margin-left: var(--sp-2);
 }
 .en-key-cap {
-  background: var(--ink-3);
+  background: var(--ink-2);
   margin-left: 0;
 }
 .en-key-var {

@@ -1,0 +1,6 @@
+/* Risk's own marks (prefix `rk-`), beside the shared instrument classes. */
+
+/* The selected model's expected shortfall: the same bright rule as its VaR, dashed. */
+.in-mark.rk-es line {
+  stroke-dasharray: 5 4;
+}

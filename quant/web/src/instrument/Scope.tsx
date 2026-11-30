@@ -194,7 +194,8 @@ export function Scope({ ariaLabel, x, y, points = [], links = [], lines = [], ba
         {lines.map((l) => {
           const d = l.pts.map((p, i) => `${i ? "L" : "M"}${X(p[0])} ${Y(p[1])}`).join("");
           const last = l.pts[l.pts.length - 1];
-          const lv = level(l.id);
+          // context (a line or rule that cannot be picked) is not the selection's to dim
+          const lv = l.pick ? level(l.id) : web.has(l.id) || focus == null ? "" : "ctx";
           return (
             <g key={l.id} className={`in-line ${l.tone ?? ""} ${lv}${l.dashed ? " dashed" : ""}${l.pick ? " pick" : ""}`} {...(l.pick ? { role: "button", tabIndex: 0, "aria-label": l.label ?? l.id, "aria-pressed": l.id === sel, onClick: () => pick(l.id), onKeyDown: onKey(() => pick(l.id)) } : {})}>
               <path d={d} />
@@ -209,7 +210,7 @@ export function Scope({ ariaLabel, x, y, points = [], links = [], lines = [], ba
         })}
 
         {marks.map((m) => {
-          const lv = level(m.id);
+          const lv = m.pick ? level(m.id) : "";
           const vertical = m.x != null;
           const px = vertical ? X(m.x!) : PAD.l;
           const py = vertical ? PAD.t : Y(m.y!);

@@ -570,3 +570,27 @@
 .co-sens td.num {
   text-align: right;
 }
+
+/* The measures as buttons: the band's legend (which takes no pointer otherwise) and the reading. */
+.co-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px var(--sp-2);
+}
+.in-rail .co-keys {
+  justify-content: flex-start;
+  margin-top: var(--sp-2);
+}
+.co-key {
+  pointer-events: auto;
+  padding: 2px var(--sp-2);
+  border: var(--rule-faint);
+  background: none;
+  color: var(--ink);
+  font: 10.5px var(--font-mono);
+  letter-spacing: 0.04em;
+}
+.co-key.on {
+  border: var(--rule);
+}

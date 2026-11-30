@@ -6,10 +6,14 @@
  * largest), the leaderboard (verdict first on every row), the selected cell's regimes and
  * cost ladder, and the cells the farm skipped with their reason. Before Lane M's first run
  * the cell reads INSUFFICIENT DATA · NOT YET RUN.
+ *
+ * The page's one selection (`?sel=<cell_id>`, src/instrument) is the board's: a row picked here lights its point in
+ * the band's figure and the reading describes it, and a point picked there lights its row. With nothing selected
+ * the detail below shows the leaderboard's first row, unlit.
  */
-import { useState } from "react";
 import { ArtifactCell, DataTable, Section, type Column } from "../../components";
 import { Absent, Note } from "../../design";
+import { useSelection } from "../../instrument";
 import { KINDS, type Manifest } from "../../lib/artifacts";
 import { fmtCurrency, fmtDate, fmtNum, fmtPct } from "../../lib/format";
 import { useApiQuery } from "../../lib/query";
@@ -87,7 +91,7 @@ export function fillLabel(r: Pick<FarmBoardRow, "fill" | "max_gross">): string {
 }
 
 export function FarmBoard({ board, cells, regimes, names, costs = costsSource(null) }: { board: FarmBoardRow[]; cells: FarmCellRow[]; regimes: RegimeRow[]; names: Record<string, string>; costs?: string }) {
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useSelection();
   const counts = farmCounts(board, cells);
   const active = board.find((r) => r.cell_id === sel) ?? board[0];
   const skipped = cells.filter((c) => c.status === "skipped");
@@ -138,7 +142,7 @@ export function FarmBoard({ board, cells, regimes, names, costs = costsSource(nu
       </div>
 
       {board.length ? (
-        <DataTable<FarmBoardRow> columns={cols} rows={board} rowKey={(r) => r.cell_id} compact onRowClick={(r) => setSel(r.cell_id)} isActive={(r) => r.cell_id === active?.cell_id} maxHeight={22 * 16} />
+        <DataTable<FarmBoardRow> columns={cols} rows={board} rowKey={(r) => r.cell_id} compact className="in-pick" onRowClick={(r) => setSel(r.cell_id)} isActive={(r) => r.cell_id === sel} maxHeight={22 * 16} />
       ) : (
         <Absent reason="NO CELL RAN" source={`${KINDS.farm} · leaderboard`} />
       )}
@@ -158,6 +162,9 @@ export function FarmBoard({ board, cells, regimes, names, costs = costsSource(nu
             rows={skipped}
             rowKey={(c) => c.cell_id}
             compact
+            className="in-pick"
+            onRowClick={(c) => setSel(c.cell_id)}
+            isActive={(c) => c.cell_id === sel}
           />
         </div>
       )}

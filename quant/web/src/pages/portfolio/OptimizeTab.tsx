@@ -10,6 +10,8 @@ import { fmtMultiple, fmtPct } from "../../lib/format";
 import { useApiPost } from "../../lib/query";
 import type { PortfolioIn } from "../../lib/types";
 import { INFO } from "./info";
+import { decompositionBody } from "./overview";
+import { usePortfolioSel } from "./sel";
 import { KV, ShareRows } from "./shared";
 import type { DecompositionOut } from "./types";
 
@@ -26,7 +28,8 @@ export function optimizerHref(req: PortfolioIn): string {
 }
 
 export function OptimizeTab({ req }: { req: PortfolioIn }) {
-  const body = useMemo(() => ({ ...req, alpha: 0.99, cov_method: "sample" as const }), [req]);
+  const body = useMemo(() => decompositionBody(req), [req]);
+  const { sel, peers, pick } = usePortfolioSel();
   const q = useApiPost<DecompositionOut>("/risk/decomposition", body);
   const href = optimizerHref(req);
   return (
@@ -40,7 +43,7 @@ export function OptimizeTab({ req }: { req: PortfolioIn }) {
     >
       <div className="grid-3">
         <Panel<DecompositionOut> span={2} title="Capital · VaR 99 share" info={INFO.component_var} query={q} skeletonHeight={300} notes={[]} flush>
-          {(d) => <ShareRows rows={d.positions.map((p) => ({ ticker: p.ticker, weight: p.weight, share: p.pct_var }))} riskLabel="VAR 99" />}
+          {(d) => <ShareRows rows={d.positions.map((p) => ({ ticker: p.ticker, weight: p.weight, share: p.pct_var }))} riskLabel="VAR 99" sel={sel} peers={peers} onPick={pick} />}
         </Panel>
         <Panel<DecompositionOut> title="Concentration" query={q} skeletonHeight={160} notes={[]}>
           {(d) => {

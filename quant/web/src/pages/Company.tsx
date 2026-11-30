@@ -11,19 +11,30 @@
  *   GET  /api/market/history/{t}            price cell (offline OK for committed tickers)
  * Nothing on this page is computed in the browser except display transforms. Page-local code
  * in ./company/ (`co-`).
+ *
+ * The page is an <Instrument> (src/instrument): the band's scope is the company through time, one
+ * line per measure the ratios response reports on a percentage scale (revenue growth, the margins,
+ * ROIC; ./company/model.ts) against its fiscal periods, and the reading beside it
+ * (./company/CompanyRail.tsx). One selection (`?sel=operating_margin`) lights that line, its name
+ * in the legend and its row in the Ratios tab's MEASURES cell. `/company` with no ticker keeps the
+ * search and suggestions and has no band.
  */
+import { useCallback, useMemo } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Page, Tabs, TickerInput, useTabParam, type TabItem } from "../components";
+import { Instrument, Scope, useSelection, type Axis } from "../instrument";
 import { DataUnavailableError } from "../lib/api";
-import { fmtDate, fmtNum } from "../lib/format";
+import { fmtDate, fmtNum, fmtPct } from "../lib/format";
 import { useApiQuery } from "../lib/query";
+import { CompanyRail, MeasureKeys } from "./company/CompanyRail";
 import { DcfTab } from "./company/DcfTab";
 import { Landing, SuggestRow } from "./company/Landing";
 import { PriceHistory, ProfileDetails, ProfileSnapshot } from "./company/ProfileSection";
 import { QualityTab } from "./company/QualityTab";
 import { RatiosTab } from "./company/RatiosTab";
 import { StatementsTab } from "./company/StatementsTab";
-import { LiveOnly, useProfile } from "./company/shared";
+import { frameOf, isMeasure, scopeLines, scoreFacts, tracks, type Basis } from "./company/model";
+import { LiveOnly, periodLabel, useProfile, useRatios, useScores } from "./company/shared";
 import "./company/company.css";
 
 type Tab = "statements" | "ratios" | "quality" | "dcf";
@@ -62,6 +73,26 @@ function CompanyView({ ticker }: { ticker: string }) {
   const offline = !!health.data?.offline;
   const unavailable = profile.error instanceof DataUnavailableError;
 
+  // The band: the ratios' history as lines, and the one selected measure. The basis follows the Ratios tab's control.
+  const [askedBasis] = useTabParam<Basis>("basis", "annual");
+  const ratios = useRatios(ticker);
+  const scores = useScores(ticker);
+  const [rawSel, setSel] = useSelection();
+  const read = useMemo(() => frameOf(ratios.data, askedBasis), [ratios.data, askedBasis]);
+  const basis: Basis = read?.basis ?? "annual";
+  const ts = useMemo(() => tracks(read?.frame), [read]);
+  const selected = useMemo(() => ts.find((x) => x.key === rawSel), [ts, rawSel]);
+  const sel = selected ? selected.key : null;
+  const lines = useMemo(() => scopeLines(ts, sel), [ts, sel]);
+  const facts = useMemo(() => scoreFacts(scores.data), [scores.data]);
+  const pick = useCallback((key: string) => setSel(key), [setSel]);
+  const select = useCallback((id: string | null) => setSel(id != null && !isMeasure(id) ? null : id), [setSel]);
+  const xAxis = useMemo<Axis>(() => {
+    const index = (read?.frame.index ?? []) as string[];
+    return { label: basis === "ttm" ? "twelve months to each quarter end" : "fiscal year", fmt: (v) => (Number.isInteger(v) && index[v] ? periodLabel(index[v], basis) : "") };
+  }, [read, basis]);
+  const yAxis = useMemo<Axis>(() => ({ label: "% of revenue (ROIC: of capital)", fmt: (v) => fmtPct(v, 0), zero: true }), []);
+
   return (
     <Page
       eyebrow={p?.name ? p.name.toUpperCase() : "SEC EDGAR"}
@@ -94,6 +125,22 @@ function CompanyView({ ticker }: { ticker: string }) {
         </div>
       }
     >
+     <Instrument
+      selected={sel != null}
+      scope={
+        <Scope
+          ariaLabel={`${ticker} revenue growth, margins and return on invested capital by ${basis === "ttm" ? "trailing twelve-month window" : "fiscal year"}`}
+          x={xAxis}
+          y={yAxis}
+          lines={lines}
+          sel={sel}
+          onSelect={select}
+          empty={ratios.isLoading ? "Reading the filings…" : ratios.isError ? "The filings could not be read, so there is no history to draw." : "Fewer than two periods report these measures, so there is no line to draw."}
+          legend={<MeasureKeys tracks={ts.filter((x) => x.pts.length > 1)} sel={sel} pick={pick} />}
+        />
+      }
+      rail={<CompanyRail ticker={ticker} profile={p} ratios={ratios.data} scores={facts} basis={basis} tracks={ts} selected={selected} tab={tab} loading={ratios.isLoading || profile.isLoading} error={ratios.error ?? profile.error} pick={pick} />}
+     >
       {unavailable ? (
         <div className="grid-2">
           <LiveOnly title={`FUNDAMENTALS · ${ticker} · SEC EDGAR`} error={profile.error} items={COMPUTES} source={`/api/fundamentals/${ticker}/profile`} />
@@ -118,6 +165,7 @@ function CompanyView({ ticker }: { ticker: string }) {
         </>
       )}
       <SuggestRow exclude={ticker} />
+     </Instrument>
     </Page>
   );
 }

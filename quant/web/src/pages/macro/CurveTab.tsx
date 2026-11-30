@@ -4,7 +4,7 @@
  * Nelson–Siegel / Svensson fits (parameters, RMSE, residuals). Without the full FRED curve the
  * tab reads INSUFFICIENT DATA and lists what it computes.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { BarChart, DataTable, Panel, StatGrid, StatTile, type Column } from "../../components";
 import { CurveChart, type CurveLine } from "../../charts/CurveChart";
 import { XYChart } from "../../charts/XYChart";
@@ -13,11 +13,14 @@ import { fmtDate, fmtNum, fmtPctPoints, toIsoDate } from "../../lib/format";
 import { useApiQuery } from "../../lib/query";
 import { alignNumeric, tenorLabel, tenorTicks } from "./derive";
 import { INFO } from "./info";
+import { tenorId } from "./model";
+import { PickTile } from "./PickTile";
+import { useMacroSel } from "./sel";
 import { Controls, Ctl, KV, LiveOnly, Readline, Sub, fmtBpFromPp } from "./shared";
 import type { CompareCurve, CurveFit, CurveOut } from "./types";
 
 const OFFSETS = ["1W", "1M", "3M", "6M", "1Y", "2Y", "5Y"] as const;
-const DEFAULT_COMPARE = ["1M", "1Y"];
+export const DEFAULT_COMPARE = ["1M", "1Y"];
 
 export function useCurve(date: string | undefined, compare: string[]) {
   return useApiQuery<CurveOut>("/macro/curve", { date, compare: compare.join(",") });
@@ -36,9 +39,15 @@ const LIVE_ITEMS = [
   { k: "NELSON–SIEGEL · SVENSSON · RMSE · RESIDUALS", note: "curve" },
 ];
 
-export function CurveTab() {
-  const [date, setDate] = useState<string>("");
-  const [compare, setCompare] = useState<string[]>(DEFAULT_COMPARE);
+/** The curve's date and comparison dates are held by the page, so the band above the tabs draws the same curve. */
+export interface CurveControls {
+  date: string;
+  setDate: Dispatch<SetStateAction<string>>;
+  compare: string[];
+  setCompare: Dispatch<SetStateAction<string[]>>;
+}
+
+export function CurveTab({ date, setDate, compare, setCompare }: CurveControls) {
   const [custom, setCustom] = useState("");
   const q = useCurve(date || undefined, compare);
   const toggle = (o: string) => setCompare((c) => (c.includes(o) ? c.filter((x) => x !== o) : [...c, o].slice(-5)));
@@ -174,7 +183,12 @@ function Headline({ d }: { d: CurveOut }) {
   const lbl = ref ? `VS ${ref.label}` : undefined;
   const s2s10 = sp(10, 2);
   const s3m10 = sp(10, 0.25);
-  const tile = (t: number, label: string) => <StatTile size="sm" label={label} value={fmtPctPoints(y(t))} caption={delta(t) != null ? `${fmtBpFromPp(delta(t))} ${lbl}` : undefined} />;
+  const tile = (t: number, label: string) =>
+    y(t) != null ? (
+      <PickTile id={tenorId(t)} label={label} value={fmtPctPoints(y(t))} caption={delta(t) != null ? `${fmtBpFromPp(delta(t))} ${lbl}` : undefined} />
+    ) : (
+      <StatTile size="sm" label={label} value={fmtPctPoints(y(t))} />
+    );
   const slope = (v: number | null, label: string, info: typeof INFO.s2s10) => (
     <StatTile size="sm" label={label} info={info} value={fmtBpFromPp(v)} tone={v != null && v < 0 ? "loss" : "neutral"} caption={v != null ? <span className={v < 0 ? "loss" : ""}>{v < 0 ? "INVERTED" : "POSITIVE"}</span> : undefined} />
   );
@@ -193,6 +207,7 @@ function Headline({ d }: { d: CurveOut }) {
 type ChangeRow = { t: number; now: number | null; [k: string]: number | null };
 
 function ChangeTable({ d }: { d: CurveOut }) {
+  const { sel, pick } = useMacroSel();
   const ok = d.compare.filter((c): c is CompareCurve & { change_bp: Record<string, number> } => !c.error && !!c.change_bp);
   const failed = d.compare.filter((c) => c.error);
   const rows: ChangeRow[] = d.par.tenors.map((t, i) => {
@@ -210,7 +225,7 @@ function ChangeTable({ d }: { d: CurveOut }) {
   ];
   return (
     <>
-      <DataTable<ChangeRow> columns={cols} rows={rows} rowKey={(r) => r.t} compact />
+      <DataTable<ChangeRow> columns={cols} rows={rows} rowKey={(r) => r.t} compact className="in-pick" isActive={(r) => tenorId(r.t) === sel} onRowClick={(r) => r.now != null && pick(tenorId(r.t))} />
       {failed.length > 0 && <div className="mc-none num mc-pad">NO CURVE · {failed.map((f) => f.label).join(" · ")}</div>}
     </>
   );

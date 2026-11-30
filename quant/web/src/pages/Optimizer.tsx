@@ -13,12 +13,19 @@
  *   /optimize?tickers=SPY,TLT&weights=0.6,0.4&start=YYYY-MM-DD&end=YYYY-MM-DD&from=portfolio
  * Paper Tape: ruled cells, caps labels, mono numbers; narrative lives in Methodology behind
  * Note markers. Page-local components live in ./optimizer/ (CSS prefix `op-`).
+ *
+ * The page is an <Instrument> (src/instrument): the band's scope is risk against expected return (the frontier
+ * as a line, every candidate portfolio and every asset as a point, a candidate tied to the assets it holds by
+ * its weights) with the reading beside it (./optimizer/OptimizerRail.tsx); the setup rail, the method block and
+ * the tabs are the ledger below. One selection (`?sel=pf.chosen`, `?sel=SPY`; ./optimizer/sel.ts) is read by
+ * every table. The frontier and the current portfolio's evaluation are therefore asked for on every tab.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Page, Skeleton, Tabs, useTabParam } from "../components";
 import { Absent } from "../design";
-import { fmtDate, fmtNum } from "../lib/format";
+import { Instrument, Scope, ShapeKey, useSelection, type Axis } from "../instrument";
+import { fmtDate, fmtNum, fmtPct, fmtSignedPct } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
 import { usePortfolio, type Portfolio } from "../lib/portfolio";
 import { useApiPost, useApiQuery } from "../lib/query";
@@ -28,6 +35,7 @@ import { CompareTab } from "./optimizer/CompareTab";
 import {
   DEFAULTS,
   currentEvalBody,
+  currentInUniverse,
   frontierBody,
   optimizeBody,
   parseDeepLink,
@@ -37,10 +45,14 @@ import { CovarianceTab } from "./optimizer/CovarianceTab";
 import { FrontierTab } from "./optimizer/FrontierTab";
 import { roundWeight } from "./optimizer/derive";
 import { MethodHeader, MethodParams, MethodPicker } from "./optimizer/MethodPicker";
+import { assets as assetsOf, candidates, field, isCandidateId, litMethod, litTickers } from "./optimizer/model";
+import { OptimizerRail, type RailTab } from "./optimizer/OptimizerRail";
+import { OptSelContext, type OptSel } from "./optimizer/sel";
 import { SetupRail } from "./optimizer/SetupRail";
 import { OptProvider, isRfError, type OptCtx } from "./optimizer/shared";
 import type {
   FrontierOut,
+  MethodName,
   MethodsCatalog,
   OptimizeOut,
 } from "./optimizer/types";
@@ -136,14 +148,14 @@ export default function Optimizer() {
     350,
   );
   const frontier = useApiPost<FrontierOut>("/portfolio/frontier", frBody, {
-    enabled: ready && tab === "frontier",
+    enabled: ready,
   });
   const curBody = useDebounced(
     useMemo(() => currentEvalBody(cfg), [cfg]),
     350,
   );
   const currentEval = useApiPost<OptimizeOut>("/portfolio/optimize", curBody, {
-    enabled: ready && tab === "frontier" && !!curBody,
+    enabled: ready && !!curBody,
   });
 
   const spec = catalog.data?.methods.find((m) => m.name === cfg.method);
@@ -195,6 +207,37 @@ export default function Optimizer() {
   );
   const u = opt.data?.universe;
 
+  // The selection and the scope. A response is only read while its request is current and did not fail.
+  const [sel, setSel] = useSelection();
+  const optData = ready && !opt.isError ? opt.data : undefined;
+  const frData = ready && !frontier.isError ? frontier.data : undefined;
+  const curData = ready && curBody && !currentEval.isError ? currentEval.data : undefined;
+  const cands = useMemo(() => candidates({ opt: optData, frontier: frData, current: curData }), [optData, frData, curData]);
+  const universeAssets = useMemo(() => assetsOf({ opt: optData, frontier: frData }), [optData, frData]);
+  const scope = useMemo(() => field(cands, universeAssets, frData), [cands, universeAssets, frData]);
+  const pick = useCallback((id: string) => setSel(id), [setSel]);
+  const selCtx = useMemo<OptSel>(
+    () => ({ sel, candidate: cands.find((c) => c.id === sel) ?? null, tickers: litTickers(sel, cands), method: litMethod(sel, cands), candidates: cands, pick }),
+    [sel, cands, pick],
+  );
+  const xAxis = useMemo<Axis>(() => ({ label: "volatility, annual, ex-ante", fmt: (v) => fmtPct(v, 0) }), []);
+  const yAxis = useMemo<Axis>(() => ({ label: "expected return, annual", fmt: (v) => fmtSignedPct(v, 0) }), []);
+  const linkFmt = useCallback((v: number) => fmtPct(v, 0), []);
+  const curW = useMemo(() => currentInUniverse(cfg), [cfg]);
+  const openTab = useCallback((t: RailTab) => setTab(t), [setTab]);
+  const setMethod = useCallback((method: MethodName) => set({ method }), [set]);
+  const optState = !ready
+    ? "The universe is too small to optimise. Add tickers under Universe in the setup below, or use the portfolio."
+    : isRfError(opt.error)
+      ? "The risk-free rate is unavailable, and nothing is computed on an assumed rate. Set one by hand under Estimation in the setup below."
+      : opt.isError
+        ? `The optimiser did not return a result: ${opt.error.message}`
+        : opt.isLoading
+          ? "Solving the allocation…"
+          : undefined;
+  const frontierState = !ready ? undefined : frontier.isError ? `The frontier and the other methods could not be solved: ${frontier.error.message}` : frontier.isLoading ? "The frontier and the other methods are still being solved." : undefined;
+  const selIsCandidate = isCandidateId(sel);
+
   const tabs = [
     { id: "allocation" as const, label: "Allocation" },
     { id: "frontier" as const, label: "Frontier" },
@@ -219,6 +262,51 @@ export default function Optimizer() {
           </>
         }
       >
+       <OptSelContext.Provider value={selCtx}>
+        <Instrument
+          selected={sel != null}
+          scope={
+            <Scope
+              ariaLabel="Expected return against volatility: the efficient frontier, each candidate portfolio and each asset"
+              x={xAxis}
+              y={yAxis}
+              points={scope.points}
+              links={scope.links}
+              lines={scope.lines}
+              linkFmt={linkFmt}
+              sel={sel}
+              onSelect={setSel}
+              empty={optState ?? "No portfolio or asset has both an expected return and a volatility to place."}
+              legend={
+                <>
+                  <span><ShapeKey shape="square" />chosen</span>
+                  <span><ShapeKey shape="diamond" />current</span>
+                  <span><ShapeKey shape="tri" />frontier point</span>
+                  <span><ShapeKey shape="circle" />method, asset (dim)</span>
+                  <span>line: {sel == null ? "frontier; dashed, capital market line" : selIsCandidate ? "a weight it holds" : "a portfolio that holds it"}</span>
+                  {frontierState && <span>{frontier.isError ? "frontier unavailable" : "solving the frontier…"}</span>}
+                </>
+              }
+            />
+          }
+          rail={
+            <OptimizerRail
+              sel={sel}
+              cands={cands}
+              assets={universeAssets}
+              opt={optData}
+              frontier={frData}
+              current={curW}
+              currentSource={cfg.currentSource}
+              state={optState}
+              frontierState={frontierState}
+              pick={pick}
+              openTab={openTab}
+              setMethod={setMethod}
+              activeMethod={cfg.method}
+            />
+          }
+        >
         <div className="op-layout">
           <SetupRail cfg={cfg} set={set} portfolioName={portfolio.name} onUsePortfolio={adoptPortfolio} anchor={u?.end} />
 
@@ -272,6 +360,8 @@ export default function Optimizer() {
             )}
           </div>
         </div>
+        </Instrument>
+       </OptSelContext.Provider>
       </Page>
     </OptProvider>
   );

@@ -500,3 +500,36 @@
   padding-bottom: var(--sp-1);
   margin-bottom: var(--sp-3);
 }
+
+/* ------------------------------------------------------------ the instrument: picking a holding */
+/* The tabs pin under the band, not under it in the stack (the band is sticky at the same top). */
+.pl-tabs.pl-tabs-under {
+  top: calc(var(--topbar-h) + var(--in-band-h));
+}
+@media (max-width: 900px), (max-height: 620px) {
+  .pl-tabs.pl-tabs-under {
+    top: var(--topbar-h);
+  }
+}
+/* A holding's name as a button: it looks like the text it replaces. */
+.pl-pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.pl-pick:hover,
+.pl-pick[aria-pressed="true"] {
+  color: var(--in-bright);
+}
+.pl-comp-item.pl-pick[aria-pressed="true"] {
+  background: var(--in-raise);
+}
+.pl-pick-row {
+  cursor: pointer;
+}
+.pl-pick-row.on > th,
+.pl-pick-row.on > td {
+  background: var(--in-raise);
+  color: var(--in-bright);
+}

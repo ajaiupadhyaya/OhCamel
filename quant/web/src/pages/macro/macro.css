@@ -378,3 +378,29 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ------------------------------------------------------------ the instrument band */
+/* With a maturity selected the curves stay readable: the reading compares the point against them. */
+.mc-scope .in-line.off {
+  opacity: 0.55;
+}
+/* A headline figure that selects its series: a StatTile's box as a button. */
+button.mc-tile {
+  width: 100%;
+  margin: 0;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  background-color: transparent;
+  border-right: 0;
+  border-bottom: 0;
+  appearance: none;
+}
+button.mc-tile:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.mc-tile.on {
+  outline: 1px solid var(--in-bright);
+  outline-offset: -1px;
+}

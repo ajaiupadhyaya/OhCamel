@@ -12,6 +12,8 @@ import { fmtNum, fmtPct } from "../../lib/format";
 import { frameColumn } from "../../lib/series";
 import { coneLines, signedParts } from "./derive";
 import { ESTIMATOR_LABEL, ESTIMATOR_SHORT, INFO } from "./info";
+import { horizonId } from "./model";
+import { useVolSel } from "./sel";
 import { Readline, fmtVolPts } from "./shared";
 import { ESTIMATORS, type ConeRow, type Estimator, type Realized } from "./types";
 import type { useRealized } from "./shared";
@@ -162,6 +164,7 @@ function ConeChart({ r }: { r: Realized }) {
 }
 
 function ConeTable({ rows }: { rows: ConeRow[] }) {
+  const { sel, pick } = useVolSel();
   const columns: Column<ConeRow>[] = [
     { key: "horizon", label: "Horizon", render: (c) => <span className="num">{c.horizon}D · {CONE_LABEL[c.horizon] ?? ""}</span> },
     { key: "current", label: "Today", numeric: true, format: (v) => fmtPct(v, 1) },
@@ -183,7 +186,7 @@ function ConeTable({ rows }: { rows: ConeRow[] }) {
       ),
     },
   ];
-  return <DataTable columns={columns} rows={rows} rowKey={(c) => c.horizon} />;
+  return <DataTable columns={columns} rows={rows} rowKey={(c) => c.horizon} className="in-pick" isActive={(c) => horizonId(c.horizon) === sel} onRowClick={(c) => pick(horizonId(c.horizon))} />;
 }
 
 function VrpTiles({ r }: { r: Realized }) {

@@ -4,7 +4,7 @@
  * (/risk/backtest, explicit RUN) and GARCH (/risk/garch). Paper Tape: caps labels, ruled tables, readout lines instead of sentences;
  * signal only for losses, breaches and rejected tests.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BarChart, DataTable, HeatmapChart, InfoTip, NumberField, Panel, Section, SegmentedControl, Select, StatGrid, StatTile, TimeSeriesChart, Toggle, type Column } from "../../components";
 import { XYChart } from "../../charts/XYChart";
 import { fmtCompact, fmtMultiple, fmtNum, fmtPct } from "../../lib/format";
@@ -16,8 +16,9 @@ import { KV, PValue, PctUsd, Readline, RunButton, ShareRows, ZoneChip, asDates, 
 import type { BacktestOut, DecompPosition, DecompositionOut, Estimate, ExecutionOut, GarchOut, LiquidityLine, LiquidityOut, RiskSummaryOut, Scorecard } from "../portfolio/types";
 import { splitBreaches } from "./breaches";
 import { equalSlices, executionCaveat, frontierXY } from "./execution";
+import { isInvalid } from "./model";
+import { useRiskSel, type Alpha } from "./sel";
 
-type Alpha = "0.95" | "0.99";
 const ALPHAS: { value: Alpha; label: string }[] = [
   { value: "0.95", label: "95" },
   { value: "0.99", label: "99" },
@@ -42,13 +43,15 @@ export function RiskSections({ req, alpha = "0.99", horizon = "1" }: { req: Port
 
 // =================================================================== summary
 
-function isInvalid(e: Estimate | undefined): boolean {
-  return !!e && (e.var == null || (e.params as { valid_domain?: boolean } | undefined)?.valid_domain === false);
-}
-
 function ModelsSection({ req, seedAlpha, seedHorizon }: { req: PortfolioIn; seedAlpha: Alpha; seedHorizon: "1" | "10" }) {
-  const [horizon, setHorizon] = useState<"1" | "10">(seedHorizon);
-  const [alpha, setAlpha] = useState<Alpha>(seedAlpha);
+  // Inside the page the confidence and horizon are the page's (./sel.ts), so the scope's rules are these cells' rows.
+  const page = useRiskSel().models;
+  const [ownHorizon, setOwnHorizon] = useState<"1" | "10">(seedHorizon);
+  const [ownAlpha, setOwnAlpha] = useState<Alpha>(seedAlpha);
+  const horizon = page?.h ?? ownHorizon;
+  const alpha = page?.alpha ?? ownAlpha;
+  const setHorizon = page?.setH ?? setOwnHorizon;
+  const setAlpha = page?.setAlpha ?? setOwnAlpha;
   const body = useMemo(() => ({ ...req, alphas: [0.99, 0.95], horizon: Number(horizon) }), [req, horizon]);
   const q = useApiPost<RiskSummaryOut>("/risk/summary", body);
   return (
@@ -102,6 +105,7 @@ function SummaryLine({ d }: { d: RiskSummaryOut }) {
 type ModelRow = { model: string; e95?: Estimate; e99?: Estimate };
 
 function ModelTable({ d }: { d: RiskSummaryOut }) {
+  const { sel, pick } = useRiskSel();
   const rows = useMemo<ModelRow[]>(() => {
     const m = new Map<string, ModelRow>();
     for (const e of d.estimates) {
@@ -151,15 +155,27 @@ function ModelTable({ d }: { d: RiskSummaryOut }) {
       info: { text: "Tail weight beyond VaR. About 1.15 for a normal at 99%." },
     },
   ];
-  return <DataTable rows={rows} columns={cols} rowKey={(r) => r.model} compact />;
+  return <DataTable rows={rows} columns={cols} rowKey={(r) => r.model} compact className="in-pick" isActive={(r) => r.model === sel} onRowClick={(r) => pick(r.model)} />;
 }
 
 function ModelBars({ d, alpha }: { d: RiskSummaryOut; alpha: Alpha }) {
+  const { pick } = useRiskSel();
   const rows = d.estimates.filter((e) => Math.abs(e.alpha - Number(alpha)) < 1e-9 && e.var != null && !isInvalid(e)).sort((a, b) => (b.var ?? 0) - (a.var ?? 0));
   const out = d.estimates.filter((e) => Math.abs(e.alpha - Number(alpha)) < 1e-9 && isInvalid(e)).map((e) => MODEL(e.model));
   return (
     <>
-      <BarChart horizontal x={rows.map((r) => MODEL(r.model))} y={rows.map((r) => r.var)} yFormat="pct" digits={2} height={rows.length * 26 + 12} />
+      <BarChart
+        horizontal
+        x={rows.map((r) => MODEL(r.model))}
+        y={rows.map((r) => r.var)}
+        yFormat="pct"
+        digits={2}
+        height={rows.length * 26 + 12}
+        onClick={(ev) => {
+          const hit = ev?.points?.[0] && rows.find((r) => MODEL(r.model) === String(ev.points![0].x));
+          if (hit) pick(hit.model);
+        }}
+      />
       {out.length > 0 && <div className="pl-foot num">EXCLUDED · OUT OF DOMAIN · {out.join(" ")}</div>}
     </>
   );
@@ -374,7 +390,19 @@ function BacktestSection({ req, seedAlpha }: { req: PortfolioIn; seedAlpha: Alph
   const { committed, run, dirty } = useCommitted(draft);
   const q = useApiPost<BacktestOut>("/risk/backtest", committed);
   const [model, setModel] = useState<string | null>(null);
-  const shown = model ?? q.data?.ranking_by_fz0[0] ?? "historical";
+  // The selected model, when the backtest scored it, is the one charted; the page's reading is told the response.
+  const { sel, pick, reportBacktest } = useRiskSel();
+  const data = q.data;
+  useEffect(() => {
+    reportBacktest(data);
+    return () => reportBacktest(undefined);
+  }, [data, reportBacktest]);
+  const selected = sel != null && data?.scorecards[sel] ? sel : null;
+  const shown = selected ?? model ?? q.data?.ranking_by_fz0[0] ?? "historical";
+  const choose = (m: string) => {
+    setModel(m);
+    if (m !== sel) pick(m);
+  };
   const n = q.data?.series.dates.length;
   const asOf = q.data?.series.dates[q.data.series.dates.length - 1];
   return (
@@ -397,7 +425,7 @@ function BacktestSection({ req, seedAlpha }: { req: PortfolioIn; seedAlpha: Alph
         asOf={asOf}
         actions={q.data ? <span className="pl-meta num">FZ0 RANK · {fmtNum(q.data.compute_seconds, 1)}S</span> : undefined}
       >
-        {(d) => <Scorecards d={d} active={shown} onPick={setModel} />}
+        {(d) => <Scorecards d={d} active={sel ?? shown} onPick={choose} />}
       </Panel>
       <Panel<BacktestOut>
         title={`P&L · −VaR · ${BT_MODEL(shown)}`}
@@ -405,7 +433,7 @@ function BacktestSection({ req, seedAlpha }: { req: PortfolioIn; seedAlpha: Alph
         skeletonHeight={360}
         notes={[]}
         asOf={asOf}
-        actions={q.data ? <Select ariaLabel="Model" value={shown} onChange={setModel} options={q.data.ranking_by_fz0.map((m) => ({ value: m, label: BT_MODEL(m) }))} /> : undefined}
+        actions={q.data ? <Select ariaLabel="Model" value={shown} onChange={(m) => (sel != null ? choose(m) : setModel(m))} options={q.data.ranking_by_fz0.map((m) => ({ value: m, label: BT_MODEL(m) }))} /> : undefined}
       >
         {(d) => <BacktestChart d={d} model={shown} />}
       </Panel>
@@ -483,7 +511,7 @@ function Scorecards({ d, active, onPick }: { d: BacktestOut; active: string; onP
       hideBelow: 600,
     },
   ];
-  return <DataTable rows={rows} columns={cols} rowKey={(r) => r.model} onRowClick={(r) => onPick(r.model)} isActive={(r) => r.model === active} compact />;
+  return <DataTable rows={rows} columns={cols} rowKey={(r) => r.model} onRowClick={(r) => onPick(r.model)} isActive={(r) => r.model === active} compact className="in-pick" />;
 }
 
 function BacktestChart({ d, model }: { d: BacktestOut; model: string }) {

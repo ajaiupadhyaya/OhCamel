@@ -1,13 +1,14 @@
 /** Wording for the cross-section panel (POST /api/factors/cross-section). Pure, so it is tested without a DOM. */
+import { fixedNum } from "../../lib/format";
 import type { CrossSectionOut } from "./types";
 
-const p3 = (p: number) => (p < 0.001 ? "<0.001" : p.toFixed(3));
+const p3 = (p: number) => (p < 0.001 ? "<0.001" : fixedNum(p, 3));
 
 /** The GRS line: statistic, p, and what it tested, with source and as-of. */
 export function grsLine(d: CrossSectionOut): string {
   const g = d.grs;
   const verdict = g.p_value < 0.01 ? "rejected at 1%" : g.p_value < 0.05 ? "rejected at 5%" : "not rejected";
-  return `GRS F(${g.n_assets}, ${g.n_obs - g.n_assets - g.n_factors}) = ${g.statistic.toFixed(2)} · p ${p3(g.p_value)} · all ${g.n_assets} alphas zero ${verdict} · ${g.n_obs} months to ${d.stats.grs_end.slice(0, 7)}`;
+  return `GRS F(${g.n_assets}, ${g.n_obs - g.n_assets - g.n_factors}) = ${fixedNum(g.statistic, 2)} · p ${p3(g.p_value)} · all ${g.n_assets} alphas zero ${verdict} · ${g.n_obs} months to ${d.stats.grs_end.slice(0, 7)}`;
 }
 
 /** The payload's own provenance sources, distinct and in order; "an unstated source" when it carries none. */

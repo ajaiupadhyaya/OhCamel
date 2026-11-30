@@ -11,6 +11,8 @@ export interface Axis {
   domain?: [number, number];
   /** Keep zero inside the domain and draw its line. */
   zero?: boolean;
+  /** The ticks to draw, for an axis whose own values name it (maturities in months); those outside the domain are left out. */
+  ticks?: number[];
 }
 
 export interface Box {
@@ -65,7 +67,7 @@ export function scale(values: number[], axis: Axis, from: number, to: number, mo
     const b = Math.log(hi);
     const f = ((v: number) => from + ((Math.log(Math.max(v, lo)) - a) / (b - a || 1)) * (to - from)) as Scale;
     f.domain = [lo, hi];
-    f.ticks = LOG_TICKS.filter((t) => t > lo && t < hi);
+    f.ticks = (axis.ticks ?? LOG_TICKS).filter((t) => t > lo && t < hi);
     return f;
   }
   if (axis.zero) {
@@ -82,7 +84,7 @@ export function scale(values: number[], axis: Axis, from: number, to: number, mo
   const step = niceStep(hi - lo, most);
   const ticks: number[] = [];
   for (let k = Math.ceil(lo / step); k * step <= hi; k++) ticks.push(Math.abs(k * step) < step / 1e6 ? 0 : k * step);
-  f.ticks = ticks;
+  f.ticks = axis.ticks ? axis.ticks.filter((t) => t >= lo && t <= hi) : ticks;
   return f;
 }
 

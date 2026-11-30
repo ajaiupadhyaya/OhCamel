@@ -1,15 +1,18 @@
 /**
  * RATIOS — GET /api/fundamentals/{t}/ratios: the latest ratios, their history (fiscal years or
  * rolling TTM) on uPlot lines with direct labels, growth vs a year earlier and the CAGRs as
- * ruled tables, and ROE's DuPont split as one ruled equation.
+ * ruled tables, and ROE's DuPont split as one ruled equation. MEASURES is the ledger's side of the
+ * page's selection: one row per measure the band's figure draws (./model.ts), lit with its line.
  */
 import { useMemo } from "react";
 import { XYChart, type XYSeries } from "../../charts/XYChart";
 import { DataTable, Panel, SegmentedControl, StatGrid, StatTile, useTabParam, type Column } from "../../components";
 import { Note } from "../../design";
 import type { ValueFormat } from "../../charts/scales";
-import { fmtDate, fmtPct, fmtSignedPct } from "../../lib/format";
+import { useSelection } from "../../instrument";
+import { fmtDate, fmtNum, fmtPct, fmtSignedPct } from "../../lib/format";
 import { INFO } from "./info";
+import { isMeasure, tracks, type Track } from "./model";
 import { Controls, Ctl, mult, periodLabel, useRatios } from "./shared";
 import type { Ratios } from "./types";
 
@@ -73,6 +76,8 @@ export function RatiosTab({ ticker }: { ticker: string }) {
     [frame],
   );
   const tag = useTtm ? "TTM" : "FY";
+  const [sel, setSel] = useSelection();
+  const measures = useMemo(() => tracks(frame), [frame]);
   const asOf = x.at(-1);
 
   const chart = (title: string, series: XYSeries[], fmt: ValueFormat, digits: number, note?: { n: number; to: string }, zero = true) => (
@@ -142,6 +147,10 @@ export function RatiosTab({ ticker }: { ticker: string }) {
         }}
       </Panel>
 
+      <Panel<Ratios> title={`MEASURES · ${tag} · WINDOW`} query={q} flush notes={[]} provenance={[]} skeletonHeight={200} asOf={asOf}>
+        {() => <MeasureTable rows={measures} basis={useTtm ? "ttm" : "annual"} sel={isMeasure(sel) ? sel : null} pick={setSel} />}
+      </Panel>
+
       <div className="grid-2">
         {chart("MARGINS", S.margins, "pct", 1)}
         {chart("RETURNS ON CAPITAL", S.returns, "pct", 1)}
@@ -204,6 +213,26 @@ function DuTerm({ label, value, strong, tone }: { label: string; value: string; 
       <div className={`co-dupont-val ${tone ?? ""}`}>{value}</div>
     </div>
   );
+}
+
+/** One row per measure the band's figure draws: its latest, where it started, and its high and low in the window. */
+function MeasureTable({ rows, basis, sel, pick }: { rows: Track[]; basis: Basis; sel: string | null; pick: (key: string) => void }) {
+  if (!rows.length) return <div className="co-none co-pad">NO MEASURES REPORTED</div>;
+  const lab = (iso: string) => periodLabel(iso, basis);
+  const at = (v: number, iso: string) => (
+    <>
+      {fmtPct(v, 1)} <span className="co-dim">{lab(iso)}</span>
+    </>
+  );
+  const cols: Column<Track>[] = [
+    { key: "label", label: "MEASURE", sortable: false, render: (r) => r.label },
+    { key: "latest", label: "LATEST", numeric: true, sortable: false, value: (r) => r.latest.v, render: (r) => <span className={r.lossBelowZero && r.latest.v < 0 ? "loss" : ""}>{at(r.latest.v, r.latest.period)}</span> },
+    { key: "first", label: "FIRST", numeric: true, sortable: false, value: (r) => r.first.v, render: (r) => at(r.first.v, r.first.period), hideBelow: 600 },
+    { key: "change", label: "CHANGE · PT", numeric: true, sortable: false, value: (r) => r.change, render: (r) => (r.change == null ? fmtNum(null) : fmtNum(r.change * 100, 1, { signed: true })) },
+    { key: "high", label: "HIGH", numeric: true, sortable: false, value: (r) => r.high.v, render: (r) => at(r.high.v, r.high.period), hideBelow: 900 },
+    { key: "low", label: "LOW", numeric: true, sortable: false, value: (r) => r.low.v, render: (r) => at(r.low.v, r.low.period), hideBelow: 900 },
+  ];
+  return <DataTable columns={cols} rows={rows} rowKey={(r) => r.key} className="in-pick" isActive={(r) => r.key === sel} onRowClick={(r) => pick(r.key)} />;
 }
 
 interface GrowthRow {

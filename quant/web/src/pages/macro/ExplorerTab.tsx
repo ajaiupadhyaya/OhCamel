@@ -13,6 +13,7 @@ import { fmtDate, fmtNum } from "../../lib/format";
 import { useApiQuery } from "../../lib/query";
 import { seriesStyle } from "./derive";
 import { INFO, TRANSFORM_LABEL } from "./info";
+import { useMacroSel } from "./sel";
 import { Controls, Ctl, PctTick, yearsBack } from "./shared";
 import type { Dashboard, FredExplorer } from "./types";
 
@@ -161,6 +162,7 @@ function Multiples({ d }: { d: FredExplorer }) {
 }
 
 function Summary({ d, names }: { d: FredExplorer; names: Map<string, { name: string }> }) {
+  const { sel, pick } = useMacroSel();
   type Row = { id: string; title: string; tr: string; latest?: number; date?: string; m1?: number | null; m3?: number | null; y1?: number | null; pct?: number; lo?: number; hi?: number };
   const rows: Row[] = d.ids.map((id) => {
     const s = d.summary[id];
@@ -180,5 +182,5 @@ function Summary({ d, names }: { d: FredExplorer; names: Map<string, { name: str
     { key: "lo", label: "Low", numeric: true, format: (v) => n(v), hideBelow: 1200 },
     { key: "hi", label: "High", numeric: true, format: (v) => n(v), hideBelow: 1200 },
   ];
-  return <DataTable<Row> columns={cols} rows={rows} rowKey={(r) => r.id} compact />;
+  return <DataTable<Row> columns={cols} rows={rows} rowKey={(r) => r.id} compact className="in-pick" isActive={(r) => r.id === sel} onRowClick={(r) => pick(r.id)} />;
 }

@@ -8,19 +8,29 @@
  *   SCHEDULE GET /api/jobs/schedules schedules.yaml with next run (a 404 from an older build: NOT SERVED)
  *   KERNELS  GET /api/ops/kernels    Rust vs Python benchmark table (docs/perf/kernels.json)
  * 404 → INSUFFICIENT DATA · NOT YET RUN, 503 → · DATA UNAVAILABLE; never a stand-in number.
+ *
+ * The page is an <Instrument> (src/instrument): the band's scope is the day on the clock (./compute/DayClock.tsx,
+ * every run of the last 24 hours from GET /api/jobs as a bar on a New York time axis, with the session's rules from
+ * GET /api/ops · clock, the masthead's source), its reading is ./compute/ComputeRail.tsx, and every cell above is the
+ * ledger. One selection (`?sel=<job kind>`) lights that kind's runs on the clock and its rows in RUNNING, LAST 24H
+ * and SCHEDULE. `?kind=` is still the server-side filter of the jobs list.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { XYChart } from "../charts/XYChart";
 import { DataTable, Panel, Page, ReadCell, StatGrid, StatTile, type Column } from "../components";
 import { Absent, Lamp } from "../design";
+import { Instrument, useSelection } from "../instrument";
+import { absentLabel } from "../lib/artifacts";
 import { fmtStamp } from "../design/stamp";
 import { ApiError } from "../lib/api";
 import { fmtMultiple, fmtNum, fmtPct } from "../lib/format";
 import { queryClient, useApiQuery } from "../lib/query";
 import type { Envelope } from "../lib/types";
 import { useOps, type OpsOut } from "../shell/ops";
-import { HOUR_TICKS, applyEvent, hostSeries, kernelKey, kernelRows, last24h, measuredOn, pageOf, sliceLabel, type HostIn, type JobEvent, type JobRow, type KernelRow } from "./compute/model";
+import { ComputeRail } from "./compute/ComputeRail";
+import { DayClock } from "./compute/DayClock";
+import { HOUR_TICKS, applyEvent, dayOf, daySummary, hostSeries, kernelKey, kernelRows, kindDay, last24h, measuredOn, pageOf, sliceLabel, type HostIn, type JobEvent, type JobRow, type KernelRow, type ScheduleRow } from "./compute/model";
 import { useJobEvents, type Link as StreamLink } from "./compute/useJobEvents";
 import "./compute/compute.css";
 
@@ -142,21 +152,19 @@ function useLiveJobs(data: JobsOut | undefined): { rows: JobRow[]; link: StreamL
   return { rows, link };
 }
 
-interface ScheduleRow {
-  name: string;
-  cron?: string;
-  next_run?: string | null;
-}
-
 const SCHED_COLS: Column<ScheduleRow>[] = [
   { key: "name", label: "NAME", render: (r) => <span className="num">{r.name}</span> },
   { key: "cron", label: "CRON NY", hideBelow: 600, render: (r) => <span className="num">{r.cron ?? "—"}</span> },
   { key: "next_run", label: "NEXT", align: "right", render: (r) => <span className="num">{fmtStamp(r.next_run ?? null)}</span> },
 ];
 
+const schedulesOf = (d: unknown): ScheduleRow[] => (Array.isArray(d) ? d : ((d as { schedules?: unknown[] } | null)?.schedules ?? [])) as ScheduleRow[];
+const notesOf = (e: Envelope | undefined): string[] => (Array.isArray(e?.notes) ? e.notes : e?.notes ? [e.notes] : []);
+/** The most rows the page asks GET /api/jobs for (the route's own cap). */
+const LIMIT = 200;
+
 /** The schedule table: a 404 here means the route is not served (schedules exist), not "not yet run". */
-function ScheduleCell() {
-  const q = useApiQuery<unknown>("/jobs/schedules", undefined, { staleTime: 10 * 60_000 });
+function ScheduleCell({ q, list, sel, pick }: { q: ReturnType<typeof useApiQuery<unknown>>; list: ScheduleRow[]; sel: string | null; pick: (kind: string) => void }) {
   if (q.isError) {
     const notServed = q.error instanceof ApiError && q.error.status === 404;
     return (
@@ -167,10 +175,7 @@ function ScheduleCell() {
   }
   return (
     <ReadCell<unknown> title="SCHEDULE" query={q} source="GET /api/jobs/schedules" flush skeletonHeight={120}>
-      {(d) => {
-        const list = (Array.isArray(d) ? d : ((d as { schedules?: unknown[] } | null)?.schedules ?? [])) as ScheduleRow[];
-        return <DataTable<ScheduleRow> compact columns={SCHED_COLS} rows={list} rowKey={(r) => r.name} empty="NO SCHEDULES" />;
-      }}
+      {() => <DataTable<ScheduleRow> compact columns={SCHED_COLS} rows={list} rowKey={(r) => r.name} empty="NO SCHEDULES" className="in-pick" isActive={(r) => !!r.kind && r.kind === sel} onRowClick={(r) => r.kind && pick(r.kind)} />}
     </ReadCell>
   );
 }
@@ -205,17 +210,32 @@ export default function Compute() {
   const kind = params.get("kind")?.toLowerCase() || undefined;
   const host = useApiQuery<HostFull>("/ops/host", undefined, { staleTime: 5_000, refetchInterval: (q) => (q.state.status === "error" ? 5 * 60_000 : 10_000) });
   const ops = useOps();
-  const jobs = useApiQuery<JobsOut>("/jobs", { limit: 200, kind }, { staleTime: 15_000, refetchInterval: (q) => (q.state.status === "error" ? 5 * 60_000 : 60_000) });
+  const jobs = useApiQuery<JobsOut>("/jobs", { limit: LIMIT, kind }, { staleTime: 15_000, refetchInterval: (q) => (q.state.status === "error" ? 5 * 60_000 : 60_000) });
   const kernels = useApiQuery<unknown>("/ops/kernels", undefined, { staleTime: 30 * 60_000 });
+  const schedQ = useApiQuery<unknown>("/jobs/schedules", undefined, { staleTime: 10 * 60_000 });
   const { rows, link } = useLiveJobs(jobs.data);
+  const [sel, setSel] = useSelection();
+  const pick = useCallback((k: string) => setSel(k), [setSel]);
 
   const series = useMemo(() => hostSeries(host.data), [host.data]);
   const running = useMemo(() => rows.filter((r) => r.state === "running"), [rows]);
   const recent = useMemo(() => last24h(rows, Date.now()), [rows]);
   const hostAsOf = stamp(host.data?.latest?.t_ms);
-  const jobsSrc = `GET /api/jobs?limit=200${kind ? `&kind=${kind}` : ""}`;
+  const jobsSrc = `GET /api/jobs?limit=${LIMIT}${kind ? `&kind=${kind}` : ""}`;
   const hist = { query: host, source: "GET /api/ops/host · history", asOf: hostAsOf, maxAgeSec: 60, skeletonHeight: 180, notes: [] as string[], provenance: [] };
   const noHist = <Absent reason="NO HISTORY" source="hostd /v1/host · history" />;
+
+  // The scope and the reading: the day on the clock, from the jobs the tables below list and the masthead's clock.
+  const clock = ops.data?.clock ?? ops.data?.desk?.clock ?? null;
+  const schedules = useMemo(() => schedulesOf(schedQ.data), [schedQ.data]);
+  const day = useMemo(() => dayOf(rows, clock, Date.now()), [rows, clock]);
+  const summary = useMemo(() => daySummary(rows, day), [rows, day]);
+  const selKind = useMemo(() => (sel ? kindDay(sel, rows, day, summary, schedules) : null), [sel, rows, day, summary, schedules]);
+  const l = host.data?.latest;
+  const hostNow = l ? { cpus: host.data?.cpus, cpu: l.cpu, memUsed: l.mem_total != null && l.mem_available != null ? l.mem_total - l.mem_available : null, memTotal: l.mem_total } : null;
+  const capped = rows.length >= LIMIT ? `The jobs list holds its newest ${fmtNum(LIMIT, 0)} rows${day.bars.length ? `, the oldest drawn from ${fmtStamp(new Date(day.bars[0].t0).toISOString())}` : ""}; earlier runs of the day are not in it.` : null;
+  const railNotes = useMemo(() => notesOf(jobs.data), [jobs.data]);
+  const jobTable = { className: "in-pick", isActive: (r: JobRow) => r.kind === sel, onRowClick: (r: JobRow) => pick(r.kind) };
 
   return (
     <Page
@@ -234,6 +254,26 @@ export default function Compute() {
         </>
       }
     >
+     <Instrument
+      selected={sel != null}
+      scope={
+        <DayClock
+          day={day}
+          sel={sel}
+          onSelect={setSel}
+          empty={jobs.isLoading ? "Reading the jobs list…" : jobs.isError ? `The jobs list could not be read${absentLabel(jobs.error) ? ` (${absentLabel(jobs.error)})` : ""}.` : "No job started in the last day."}
+          legend={
+            <>
+              <span><i className="cp-key" />a run, start to end</span>
+              <span className="neg"><i className="cp-key neg" />failed</span>
+              <span><i className="cp-key hollow" />no cpu-seconds reported</span>
+              {day.rules.length > 0 && <span>rules: the session clock</span>}
+            </>
+          }
+        />
+      }
+      rail={<ComputeRail kind={selKind} day={day} s={summary} clock={clock} host={hostNow} load={{ loading: jobs.isLoading, failed: jobs.isError ? (absentLabel(jobs.error) ?? "ERROR") : null }} source={`${jobsSrc}${jobs.dataUpdatedAt ? ` · read ${fmtStamp(new Date(jobs.dataUpdatedAt).toISOString())}` : ""}`} notes={railNotes} capped={capped} />}
+     >
       <ReadCell<HostFull> title="HOST · NOW" query={host} source="GET /api/ops/host" asOf={hostAsOf} maxAgeSec={60} skeletonHeight={96}>
         {(d) => {
           const l = d.latest;
@@ -260,7 +300,7 @@ export default function Compute() {
                 <XYChart
                   x={series.minAgo}
                   xTicks={HOUR_TICKS} xTitle="T (MIN)" xFormat="int"
-                  series={[{ name: "TOTAL", y: series.cpuCores, tone: "ink" }, ...series.slices.map((s) => ({ name: s.name, y: s.y, tone: "ink3" as const, span: true }))]}
+                  series={[{ name: "TOTAL", y: series.cpuCores, tone: "ink" }, ...series.slices.map((s) => ({ name: s.name, y: s.y, tone: "ink2" as const, span: true }))]}
                   yFormat="num"
                   digits={2}
                   zero
@@ -298,7 +338,7 @@ export default function Compute() {
                   x={series.minAgo}
                   xTicks={HOUR_TICKS} xTitle="T (MIN)" xFormat="int"
                   series={[{ name: "USED", y: series.memUsedGb, tone: "ink" }]}
-                  hlines={d.latest?.mem_total != null ? [{ at: d.latest.mem_total / 1e9, label: "TOTAL", tone: "ink3", dash: "dot" }] : undefined}
+                  hlines={d.latest?.mem_total != null ? [{ at: d.latest.mem_total / 1e9, label: "TOTAL", tone: "ink2", dash: "dot" }] : undefined}
                   yFormat="num"
                   digits={2}
                   zero
@@ -342,15 +382,15 @@ export default function Compute() {
       </div>
 
       <ReadCell<JobsOut> title={`RUNNING · ${fmtNum(running.length, 0)}`} query={jobs} source={jobsSrc} flush skeletonHeight={96}>
-        {() => <DataTable<JobRow> compact columns={RUN_COLS} rows={running} rowKey={(r) => r.id} scrollLabel="Running jobs" empty="NONE RUNNING" />}
+        {() => <DataTable<JobRow> compact columns={RUN_COLS} rows={running} rowKey={(r) => r.id} scrollLabel="Running jobs" empty="NONE RUNNING" {...jobTable} />}
       </ReadCell>
 
       <ReadCell<JobsOut> title={`LAST 24H · ${fmtNum(recent.length, 0)}`} query={jobs} source={jobsSrc} flush skeletonHeight={160}>
-        {() => <DataTable<JobRow> compact columns={DONE_COLS} rows={recent} rowKey={(r) => r.id} scrollLabel="Jobs finished in the last 24 hours" empty="NO JOBS FINISHED IN 24H" />}
+        {() => <DataTable<JobRow> compact columns={DONE_COLS} rows={recent} rowKey={(r) => r.id} scrollLabel="Jobs finished in the last 24 hours" empty="NO JOBS FINISHED IN 24H" {...jobTable} />}
       </ReadCell>
 
       <div className="grid-2">
-        <ScheduleCell />
+        <ScheduleCell q={schedQ} list={schedules} sel={sel} pick={pick} />
         {!host.isError && <KernelDispatch query={kernels} />}
       </div>
 
@@ -366,6 +406,7 @@ export default function Compute() {
           );
         }}
       </ReadCell>
+     </Instrument>
     </Page>
   );
 }
