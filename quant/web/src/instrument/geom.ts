@@ -54,6 +54,9 @@ export function scale(values: number[], axis: Axis, from: number, to: number, mo
   const ex = axis.domain ?? extent(axis.log ? values.filter((v) => v > 0) : values) ?? [0, 1];
   let [lo, hi] = ex;
   if (axis.log) {
+    // Nothing positive to place: a decade that is at least finite, so the scale never returns NaN.
+    if (!(hi > 0)) hi = 1;
+    if (!(lo > 0) || lo >= hi) lo = hi / 10;
     if (!axis.domain) {
       lo *= 0.85;
       hi *= 1.15;
