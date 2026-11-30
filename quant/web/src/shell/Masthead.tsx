@@ -23,7 +23,7 @@ export function Masthead() {
   return (
     <header className="oc-masthead">
       <Link to="/" className="oc-wordmark" aria-label="OhCamel Quant — front page">
-        OHCAMEL<span className="oc-wordmark-slash">/</span>QUANT
+        OhCamel
       </Link>
       <p className="oc-dateline num">
         <time dateTime={now.toISOString()}>{formatDateline(now, sessionOf(ops.data))}</time>

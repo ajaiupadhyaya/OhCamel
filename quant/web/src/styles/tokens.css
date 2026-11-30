@@ -1,44 +1,38 @@
 /*
- * OhCamel Quant design tokens -- Paper Tape.
+ * OhCamel Quant design tokens -- the instrument.
  *
- * Ink on paper, rules instead of boxes, numbers set like type. One accent
- * (signal red) for losses, breaches and alerts; gains are ink with an explicit
- * plus sign. No green outside the Flight Deck, no radius, no shadow, no wash.
+ * The machine's language, carried to every page (2026-11-29): a black ground, hairlines instead of
+ * boxes, numbers set in mono. One alarm colour (--signal, the machine's pink) for losses, breaches
+ * and failed gates; gains are ink with an explicit plus sign. Amber and cyan (--mx-reads,
+ * --mx-feeds) mean only "reads" and "feeds". No green outside the Flight Deck, no radius, no
+ * shadow, no gradient.
  *
- * Two themes. Paper is the default. Carbon applies when the user chooses it
- * (data-theme="carbon") or when the OS prefers dark and the user has not chosen
- * paper explicitly. Keep the carbon block and the media-query block identical.
+ * One look. The site is always dark, so the "paper" block, the carbon block and the media-query
+ * block carry the same colours; the three stay only so a stored theme choice and the theme
+ * provider keep working. Keep them identical.
  *
- * The rule tokens are border shorthands that reference --ink, and every block
- * here sits on :root, so the carbon blocks only need to redefine the colours.
+ * The token names are Paper Tape's (--paper is the ground, --ink the text): every stylesheet
+ * reads them, so the names stay and the values moved.
  *
- * The legacy names (--bg, --surface, --text, --accent, --gain, ...) are aliases
- * onto the paper tape tokens so the existing component CSS keeps rendering
- * until Lane P migrates it. New code uses the paper tape names only.
- *
- * Contrast (WCAG, checked by tokens.test.ts): --ink, --ink-2 and --signal reach
- * 4.5:1 on --paper and --paper-2 in both themes. --ink-3 is for rules and
- * gridlines, never for text a reader must read.
- *
- * The --mx-* tokens are the machine's own palette and faces (the dark front page). They are
- * not themed: the machine is always dark, so they live in the plain :root block only.
+ * Contrast (WCAG, checked by tokens.test.ts): --ink, --ink-2 and --signal reach 4.5:1 on --paper
+ * and --paper-2. --ink-3 is for rules and gridlines, never for text a reader must read.
  */
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
   /* semantic */
-  --paper: #F4F1EA;
-  --paper-2: #ECE8DF;
-  --ink: #111111;
-  --ink-2: #5E5B54;
-  --ink-3: #B9B4A8;
-  --signal: #C8201A;
+  --paper: #000000;
+  --paper-2: #0F0F0F;
+  --ink: #D4D4D4;
+  --ink-2: #8A8A8A;
+  --ink-3: #2A2A2A;
+  --signal: #FF4F9A;
 
   /* faces */
-  --font-display: "Archivo Variable", "Archivo", "Helvetica Neue", Arial, sans-serif;
-  --font-ui: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --font-display: system-ui, -apple-system, "SF Pro Display", "Archivo Variable", "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-ui: system-ui, -apple-system, "SF Pro Text", "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "IBM Plex Mono", Menlo, monospace;
 
   /* the machine (the front page, a dark instrument): theme-independent, so neither the carbon
      block nor the media-query block redefines these. Ink and dim read on the ground at 7:1 and
@@ -56,9 +50,10 @@
   --mx-font-mono: ui-monospace, "SF Mono", "IBM Plex Mono", monospace;
 
   /* rules */
-  --rule: 1px solid var(--ink);
-  --rule-heavy: 2px solid var(--ink);
-  --rule-double: 3px double var(--ink);
+  --line-2: #3A3A3A;
+  --rule: 1px solid var(--line-2);
+  --rule-heavy: 1px solid var(--ink-2);
+  --rule-double: 1px solid var(--line-2);
   --rule-faint: 1px solid var(--ink-3);
   --row-h: 22px;
 
@@ -90,27 +85,27 @@
   --c2: var(--ink-2);
   --c3: var(--signal);
   --c4: var(--ink-3);
-  --c5: #7A6F5A;
-  --c6: #3F4A3C;
-  --c7: #8C5A3C;
-  --c8: #4A4F5C;
+  --c5: #A89B80;
+  --c6: #8A9884;
+  --c7: #C08A66;
+  --c8: #8D93A3;
   --c-other: var(--ink-3);
 
   /* sequential ink density ramp, light to dark */
-  --seq-1: #E2DDD2;
-  --seq-2: #BDB6A6;
-  --seq-3: #8F8878;
-  --seq-4: #5E5B54;
-  --seq-5: #111111;
+  --seq-1: #1A1A1A;
+  --seq-2: #3A3A3A;
+  --seq-3: #585858;
+  --seq-4: #8A8A8A;
+  --seq-5: #D4D4D4;
 
   /* diverging, signal (negative) to ink (positive) */
-  --div-neg-3: #C8201A;
-  --div-neg-2: #DD8178;
-  --div-neg-1: #F0C9C5;
+  --div-neg-3: #FF4F9A;
+  --div-neg-2: #7A2548;
+  --div-neg-1: #3A1626;
   --div-mid: var(--paper-2);
-  --div-pos-1: #D2CEC4;
-  --div-pos-2: #8F8A7E;
-  --div-pos-3: #111111;
+  --div-pos-1: #222222;
+  --div-pos-2: #585858;
+  --div-pos-3: #D4D4D4;
   /* neutral (correlations, weights): ink only; a negative is the same density, back-hatched (charts/heat) */
   --dn-neg-3: var(--div-pos-3);
   --dn-neg-2: var(--div-pos-2);
@@ -145,7 +140,7 @@
   --rose: var(--signal);
   --rule-strong: var(--ink-2);
   --focus: var(--ink);
-  --overlay: rgba(17, 17, 17, 0.4);
+  --overlay: rgba(0, 0, 0, 0.6);
   --radius: 0;
   --radius-sm: 0;
   --radius-lg: 0;
@@ -164,54 +159,54 @@
 
 :root[data-theme="carbon"] {
   color-scheme: dark;
-  --paper: #121211;
-  --paper-2: #1B1B19;
-  --ink: #ECE8DF;
-  --ink-2: #9A968C;
-  --ink-3: #45433E;
-  --signal: #FF4A3D;
+  --paper: #000000;
+  --paper-2: #0F0F0F;
+  --ink: #D4D4D4;
+  --ink-2: #8A8A8A;
+  --ink-3: #2A2A2A;
+  --signal: #FF4F9A;
   --c5: #A89B80;
   --c6: #8A9884;
   --c7: #C08A66;
   --c8: #8D93A3;
-  --seq-1: #26251F;
-  --seq-2: #45433E;
-  --seq-3: #67645D;
-  --seq-4: #9A968C;
-  --seq-5: #ECE8DF;
-  --div-neg-3: #FF4A3D;
-  --div-neg-2: #A8362C;
-  --div-neg-1: #4A2421;
-  --div-pos-1: #33322E;
-  --div-pos-2: #67645D;
-  --div-pos-3: #ECE8DF;
+  --seq-1: #1A1A1A;
+  --seq-2: #3A3A3A;
+  --seq-3: #585858;
+  --seq-4: #8A8A8A;
+  --seq-5: #D4D4D4;
+  --div-neg-3: #FF4F9A;
+  --div-neg-2: #7A2548;
+  --div-neg-1: #3A1626;
+  --div-pos-1: #222222;
+  --div-pos-2: #585858;
+  --div-pos-3: #D4D4D4;
   --overlay: rgba(0, 0, 0, 0.6);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="paper"]) {
     color-scheme: dark;
-    --paper: #121211;
-    --paper-2: #1B1B19;
-    --ink: #ECE8DF;
-    --ink-2: #9A968C;
-    --ink-3: #45433E;
-    --signal: #FF4A3D;
+    --paper: #000000;
+    --paper-2: #0F0F0F;
+    --ink: #D4D4D4;
+    --ink-2: #8A8A8A;
+    --ink-3: #2A2A2A;
+    --signal: #FF4F9A;
     --c5: #A89B80;
     --c6: #8A9884;
     --c7: #C08A66;
     --c8: #8D93A3;
-    --seq-1: #26251F;
-    --seq-2: #45433E;
-    --seq-3: #67645D;
-    --seq-4: #9A968C;
-    --seq-5: #ECE8DF;
-    --div-neg-3: #FF4A3D;
-    --div-neg-2: #A8362C;
-    --div-neg-1: #4A2421;
-    --div-pos-1: #33322E;
-    --div-pos-2: #67645D;
-    --div-pos-3: #ECE8DF;
+    --seq-1: #1A1A1A;
+    --seq-2: #3A3A3A;
+    --seq-3: #585858;
+    --seq-4: #8A8A8A;
+    --seq-5: #D4D4D4;
+    --div-neg-3: #FF4F9A;
+    --div-neg-2: #7A2548;
+    --div-neg-1: #3A1626;
+    --div-pos-1: #222222;
+    --div-pos-2: #585858;
+    --div-pos-3: #D4D4D4;
     --overlay: rgba(0, 0, 0, 0.6);
   }
 }

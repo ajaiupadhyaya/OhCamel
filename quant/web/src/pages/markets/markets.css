@@ -217,3 +217,21 @@ a.mk-fig:focus-visible {
     display: none;
   }
 }
+
+/* The index figure is a button since the page became an instrument: pressing it selects the instrument. */
+button.mk-fig {
+  width: 100%;
+  appearance: none;
+  border: 0;
+  background-color: transparent;
+  border-radius: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mk-fig.on,
+.mk-tile.on {
+  outline: 1px solid var(--in-bright);
+  outline-offset: -1px;
+}

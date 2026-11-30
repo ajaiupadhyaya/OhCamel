@@ -1,9 +1,9 @@
 /** The per-universe table: returns across horizons, vol, 52-week range and a 6-month sparkline. */
 import type { CSSProperties } from "react";
-import { useNavigate } from "react-router-dom";
 import { DataTable, Sparkline, type Column } from "../../components";
 import { EM_DASH, fmtNum, fmtPct, fmtSignedPct } from "../../lib/format";
 import type { OverviewRow } from "./data";
+import { useMarketsSel } from "./sel";
 
 function RangeBar({ row }: { row: OverviewRow }) {
   const { low_52w: lo, high_52w: hi, last } = row;
@@ -28,7 +28,7 @@ const ret = (key: keyof OverviewRow, label: string, hideBelow?: number, info?: s
 });
 
 export function MarketTable({ rows }: { rows: OverviewRow[] }) {
-  const nav = useNavigate();
+  const { sel, pick } = useMarketsSel();
   const columns: Column<OverviewRow>[] = [
     {
       key: "ticker",
@@ -61,7 +61,9 @@ export function MarketTable({ rows }: { rows: OverviewRow[] }) {
       columns={columns}
       rows={rows}
       rowKey={(r) => r.ticker}
-      onRowClick={(r) => !r.error && nav(`/ticker/${encodeURIComponent(r.ticker)}`)}
+      className="in-pick"
+      isActive={(r) => r.ticker === sel}
+      onRowClick={(r) => !r.error && pick(r.ticker)}
     />
   );
 }

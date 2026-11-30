@@ -1,5 +1,13 @@
 /**
- * Markets (/markets) — the REFERENCE PAGE for Paper Tape. Read this before migrating a page.
+ * Markets (/markets) — the REFERENCE PAGE for the instrument grammar (src/instrument). Read this before
+ * carrying the grammar to a page.
+ *
+ *  0. The page is an <Instrument>: a pinned band with one <Scope> (every instrument at its one-month
+ *     volatility and the period's return, tied by 1-year correlation) and the reading beside it; every
+ *     cell the page had is the ledger below. One selection (`?sel=XLK`, ./markets/sel.ts) is read by
+ *     every cell: picking an instrument anywhere lights it everywhere and dims the rest, and the
+ *     reading (./markets/MarketsRail.tsx) says what it did and where it sits in the machine. The
+ *     reading is sentences, written from the response; the cells keep labels.
  *
  *  1. Data via `useApiQuery` with typed payloads in a page-local module (./markets/data.ts).
  *  2. Every block is a Cell (<Panel query={q}>): loading, 503 DATA UNAVAILABLE, notes and the
@@ -14,13 +22,20 @@
  *  8. Page controls in <Page actions>; shareable state in the URL (`useTabParam`).
  *  9. Page-local components and CSS in ./markets/ (classes prefixed `mk-`).
  */
-import { useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useMemo } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { BarChart, HeatmapChart, Page, Panel, Section, SegmentedControl, Skeleton, StatGrid, useTabParam } from "../components";
 import { fmtStamp } from "../design/stamp";
+import { Instrument, Scope, ShapeKey, useSelection, type Axis } from "../instrument";
+import { api } from "../lib/api";
+import { fmtNum, fmtPct, fmtSignedPct } from "../lib/format";
 import { prettyName, useUniverses } from "../lib/market";
 import { useApiQuery } from "../lib/query";
+import type { FredExplorer } from "./macro/types";
 import { IndexFigure } from "./markets/IndexFigure";
+import { MarketsRail } from "./markets/MarketsRail";
+import { correlations, entries, field, peersOf } from "./markets/model";
+import { MarketsSelContext, PEER, useMarketsSel } from "./markets/sel";
 import { MarketTable } from "./markets/MarketTable";
 import { Rates } from "./markets/Rates";
 import { SectorHeatmap } from "./markets/SectorHeatmap";
@@ -47,7 +62,37 @@ export default function Markets() {
   const sectors = useOverview(SECTORS);
   const cross = useOverview(null, CROSS_ASSET);
 
-  const groups = (universes.data ?? []).filter((u) => ![HERO, SECTORS, VOL].includes(u.name));
+  const groups = useMemo(() => (universes.data ?? []).filter((u) => ![HERO, SECTORS, VOL].includes(u.name)), [universes.data]);
+
+  // The selection, and everything it can name. The other universes are read here with the keys their own
+  // cells use, so the cache is shared and nothing is fetched twice.
+  const [sel, setSel] = useSelection();
+  const tsy = useApiQuery<FredExplorer>("/macro/series", { ids: "DGS2,DGS10", start: "2024-01-01" });
+  const others = useQueries({
+    queries: groups.map((u) => ({ queryKey: ["GET", "/market/overview", { universe: u.name }], queryFn: ({ signal }: { signal: AbortSignal }) => api.get<Overview>("/market/overview", { universe: u.name }, signal) })),
+    combine: (rs) => rs.map((r) => r.data),
+  });
+  // The basket is last: it is asked for by ticker, so its rows carry no names and its label is not a universe's.
+  const known = useMemo(() => [hero.data, vix.data, sectors.data, ...others, cross.data], [hero.data, vix.data, sectors.data, cross.data, others]);
+  const ents = useMemo(() => entries(known), [known]);
+  const corr = useMemo(() => correlations(known), [known]);
+  const scope = useMemo(
+    () =>
+      field(
+        [
+          { overview: hero.data, shape: "square" },
+          { overview: sectors.data, shape: "circle" },
+          { overview: cross.data, shape: "diamond" },
+        ],
+        period.key,
+      ),
+    [hero.data, sectors.data, cross.data, period.key],
+  );
+  const peers = useMemo(() => new Set(sel ? peersOf(corr, sel).filter(([, v]) => v >= PEER).map(([t]) => t) : []), [corr, sel]);
+  const pick = useCallback((t: string) => setSel(t), [setSel]);
+  const selCtx = useMemo(() => ({ sel, peers, pick }), [sel, peers, pick]);
+  const xAxis = useMemo<Axis>(() => ({ label: "one-month volatility, annualised (log scale)", fmt: (v) => fmtPct(v, 0), log: true }), []);
+  const yAxis = useMemo<Axis>(() => ({ label: `${period.long} return`, fmt: (v) => fmtSignedPct(v, period.scale < 0.1 ? 1 : 0), zero: true }), [period.long, period.scale]);
   const asOf = [hero.data?.as_of, sectors.data?.as_of, cross.data?.as_of].filter((x): x is string => !!x).sort().pop();
   const sectorError = sectors.error ?? allFailed(sectors.data);
 
@@ -64,6 +109,35 @@ export default function Markets() {
       }
       actions={<SegmentedControl ariaLabel="Return horizon" options={PERIODS.map((p) => ({ value: p.label, label: p.label, title: `${p.long} return` }))} value={period.label} onChange={setPeriod} />}
     >
+     <MarketsSelContext.Provider value={selCtx}>
+      <Instrument
+        selected={sel != null}
+        scope={
+          <Scope
+            ariaLabel={`Each instrument's ${period.long} return against its one-month volatility, tied by 1-year correlation`}
+            x={xAxis}
+            y={yAxis}
+            points={scope.points}
+            links={scope.links}
+            loom={PEER}
+            linkFmt={(v) => fmtNum(Math.abs(v) < 0.005 ? 0 : v, 2)}
+            sel={sel}
+            onSelect={setSel}
+            empty={hero.isLoading || sectors.isLoading || cross.isLoading ? "Reading the market…" : "No instrument has both a return and a volatility to place."}
+            legend={
+              <>
+                <span><ShapeKey shape="square" />index</span>
+                <span><ShapeKey shape="circle" />sector</span>
+                <span><ShapeKey shape="diamond" />basket</span>
+                <span>line: 1-year correlation {sel && ents.has(sel) ? `with ${sel}` : `at least ${fmtNum(PEER, 1)}`}</span>
+                <span>dashed: negative</span>
+                <span className="neg">down over {period.label}</span>
+              </>
+            }
+          />
+        }
+        rail={<MarketsRail entry={sel ? ents.get(sel) : undefined} period={period} corr={corr} pick={pick} page={{ hero: hero.data, vix: vix.data, sectors: sectors.data, basket: cross.data, tsy: tsy.data, count: ents.size }} />}
+      >
       <Indices hero={hero} vix={vix} periodKey={period.key} periodLabel={period.label} />
 
       <Section title="Rates">
@@ -103,6 +177,8 @@ export default function Markets() {
           <CorrelationPanel q={cross} />
         </div>
       </Section>
+      </Instrument>
+     </MarketsSelContext.Provider>
     </Page>
   );
 }
@@ -148,7 +224,7 @@ function GroupPanel({ name, label }: { name: string; label: string }) {
 }
 
 function BasketBars({ q, periodKey, periodLabel }: { q: OverviewQuery; periodKey: PeriodKey; periodLabel: string }) {
-  const nav = useNavigate();
+  const { pick } = useMarketsSel();
   return (
     <Panel<Overview> title={`Return · ${periodLabel}`} query={q} error={q.error ?? allFailed(q.data)} skeletonHeight={320} asOf={q.data?.as_of ?? undefined}>
       {(d) => {
@@ -156,7 +232,7 @@ function BasketBars({ q, periodKey, periodLabel }: { q: OverviewQuery; periodKey
         const missing = d.rows.filter((r) => r.error).map((r) => r.ticker);
         return (
           <>
-            <BarChart colorBySign x={rows.map((r) => r.ticker)} y={rows.map((r) => r[periodKey] as number)} yFormat="pct" height={300} onClick={(ev) => ev?.points?.[0] && nav(`/ticker/${encodeURIComponent(ev.points[0].x)}`)} />
+            <BarChart colorBySign x={rows.map((r) => r.ticker)} y={rows.map((r) => r[periodKey] as number)} yFormat="pct" height={300} onClick={(ev) => ev?.points?.[0] && pick(String(ev.points[0].x))} />
             {missing.length > 0 && <div className="mk-nodata num">NO DATA · {missing.join(" ")}</div>}
           </>
         );
