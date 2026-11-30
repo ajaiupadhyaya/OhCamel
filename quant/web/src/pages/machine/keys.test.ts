@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { escapeAction, tourDir } from "./keys";
+import { escapeAction, tourDir, traceDir } from "./keys";
 
 const quiet = { overlay: false, handled: false, typing: false, replaying: false, selected: false };
 
@@ -38,5 +38,13 @@ describe("tourDir", () => {
 
   it("leaves every other key alone", () => {
     expect([" ", "Enter", "ArrowLeft", "j"].map(tourDir)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe("traceDir", () => {
+  it("moves the test with the tour's keys and with left and right", () => {
+    expect(["ArrowRight", "ArrowDown", "PageDown"].map(traceDir)).toEqual([1, 1, 1]);
+    expect(["ArrowLeft", "ArrowUp", "PageUp"].map(traceDir)).toEqual([-1, -1, -1]);
+    expect(["Enter", " ", "a", "Escape"].map(traceDir)).toEqual([0, 0, 0, 0]);
   });
 });

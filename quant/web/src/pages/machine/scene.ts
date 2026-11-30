@@ -54,6 +54,8 @@ export interface SceneApi {
   setRuns(runs: Run[]): void;
   /** The replay: `frac` of the way across the last day, `active` the job nodes to light; null ends it and restores the selection. */
   setReplay(frac: number | null, active: number[]): void;
+  /** The test: light this one route in place of the selection's web; null ends it and restores the selection. */
+  setTrace(web: CentreWeb | null): void;
   zoom(deltaY: number): void;
   dispose(): void;
 }
@@ -124,13 +126,15 @@ export function createScene(
   let sel: number | null = null;
   let mode: WebMode = "web";
   let replay: number[] | null = null;
+  let trace: CentreWeb | null = null;
   let replayFrom = 0;
   let running = new Set<number>();
   let handHour = nowNY();
   let specs: LabelSpec[] = [];
   let labelsStale = true;
 
-  const litWebs = (): CentreWeb[] => (replay ?? (sel === null ? [] : [sel])).map((centre) => ({ centre, web: webOf(gi, centre, mode) }));
+  const litWebs = (): CentreWeb[] =>
+    trace ? [trace] : (replay ?? (sel === null ? [] : [sel])).map((centre) => ({ centre, web: webOf(gi, centre, mode) }));
 
   const paint = (): void => {
     const webs = litWebs();
@@ -370,6 +374,11 @@ export function createScene(
       const next = active.filter(isNode);
       if (replay !== null && next.length === replay.length && next.every((n, k) => n === replay![k])) return;
       replay = next;
+      paint();
+    },
+    setTrace(web) {
+      if (web === trace) return;
+      trace = web && isNode(web.centre) ? web : null;
       paint();
     },
     zoom(deltaY) {

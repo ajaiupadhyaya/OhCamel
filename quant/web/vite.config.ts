@@ -1,14 +1,15 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// Dev: `npm run dev` serves on :5173 and proxies /api to the FastAPI backend.
+// Dev: `npm run dev` serves on :5173 and proxies /api to the FastAPI backend (OHCAMEL_WEB_API names another one,
+// e.g. the public host, to work on a page against its real data without running the backend).
 // Build: emits web/dist, which FastAPI serves at "/" (see api/app.py).
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
     proxy: {
-      "/api": { target: "http://localhost:8090", changeOrigin: true },
+      "/api": { target: process.env.OHCAMEL_WEB_API ?? "http://localhost:8090", changeOrigin: true },
     },
   },
   build: {

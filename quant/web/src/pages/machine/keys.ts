@@ -20,3 +20,9 @@ export function tourDir(key: string): -1 | 0 | 1 {
   if (key === "ArrowDown" || key === "PageDown") return 1;
   return key === "ArrowUp" || key === "PageUp" ? -1 : 0;
 }
+
+/** Which way a key moves the test: the tour's keys, and left and right, since the test's steps run along a route. */
+export function traceDir(key: string): -1 | 0 | 1 {
+  if (key === "ArrowRight") return 1;
+  return key === "ArrowLeft" ? -1 : tourDir(key);
+}

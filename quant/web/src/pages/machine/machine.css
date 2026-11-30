@@ -1194,3 +1194,141 @@ body:has(.oc-app-machine) .oc-keymap {
     min-height: 60vh;
   }
 }
+
+/* ---------------------------------------------------------------- the test: its button above the tabs, and its steps in their place */
+.mx-test {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--mx-line);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--mx-dim);
+}
+.mx-root .mx-test-go {
+  flex: none;
+  padding: 7px 14px;
+  background: var(--mx-bright);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mx-ground);
+  white-space: nowrap;
+}
+.mx-root .mx-test-go:hover:not(:disabled) {
+  background: var(--mx-feeds);
+}
+.mx-root .mx-test-go:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.mx-trace {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mx-trace-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 10px;
+  font: 11.5px var(--mx-font-mono);
+  color: var(--mx-dim);
+}
+.mx-trace-name {
+  color: var(--mx-bright);
+}
+.mx-trace-top .mx-dots {
+  margin-left: auto;
+}
+.mx-dots i {
+  width: 7px;
+  height: 7px;
+  background: var(--mx-line);
+}
+.mx-dots i.done {
+  background: var(--mx-reads);
+}
+.mx-dots i.on {
+  background: var(--mx-bright);
+}
+.mx-root .mx-trace-x {
+  padding: 2px 8px;
+  background: var(--mx-raise);
+  color: var(--mx-ink);
+}
+.mx-root .mx-trace-x:hover {
+  background: var(--mx-raise-2);
+  color: var(--mx-bright);
+}
+/* how long the step has left: it fills as the step is read, and stands empty when the test waits to be asked */
+.mx-trace-bar {
+  flex: none;
+  display: block;
+  height: 2px;
+  background: var(--mx-line);
+}
+.mx-trace-bar::after {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--mx-feeds);
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: mx-hold var(--hold) linear forwards;
+}
+.mx-trace-bar.held::after {
+  animation: none;
+}
+@keyframes mx-hold {
+  to {
+    transform: scaleX(1);
+  }
+}
+.mx-pane .mx-trace-kicker {
+  margin: 0 0 2px;
+  font: 11.5px var(--mx-font-mono);
+  color: var(--mx-dim);
+}
+.mx-trace-rows {
+  margin: 0;
+}
+.mx-trace-rows div + div {
+  margin-top: 12px;
+}
+.mx-trace-rows dt {
+  margin-bottom: 2px;
+  font: 11px var(--mx-font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mx-dim);
+}
+.mx-trace-rows dd {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--mx-ink);
+}
+@media (max-width: 860px) {
+  .mx-test {
+    padding: 10px 14px;
+  }
+  .mx-root .mx-test-go {
+    padding: 10px 16px;
+  }
+  .mx-trace-top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 10px 14px 8px;
+    background: var(--mx-ground);
+  }
+  .mx-root .mx-trace-x {
+    padding: 8px 12px;
+  }
+  .mx-trace-rows dd {
+    font-size: 15px;
+  }
+}
