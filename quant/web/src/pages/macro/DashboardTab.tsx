@@ -1,7 +1,8 @@
 /**
  * DASH — GET /api/macro/dashboard: every configured FRED indicator, one dense ruled table per
  * theme (latest, 1M / 3M / 1Y change, 10-year percentile, 3-year line, as of). An indicator FRED
- * cannot serve stays in its table as UNAVAILABLE, never as a number. A row opens the explorer.
+ * cannot serve stays in its table as UNAVAILABLE, never as a number. A row selects its series on the page; the
+ * reading carries the link to the explorer the row used to open.
  */
 import { useMemo } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -10,6 +11,8 @@ import { Note } from "../../design";
 import type { ApiError } from "../../lib/api";
 import { fmtDate, fmtNum } from "../../lib/format";
 import { CATEGORY_LABEL, INFO, TRANSFORM_LABEL } from "./info";
+import { PickTile } from "./PickTile";
+import { useMacroSel } from "./sel";
 import { PctTick, fmtUnits, ordinal } from "./shared";
 import type { Dashboard, DashboardRow } from "./types";
 
@@ -25,7 +28,7 @@ const HEADLINE: [string, string][] = [
 
 const ok = (r: DashboardRow) => !r.error && r.latest != null;
 
-export function DashboardTab({ q, onExplore }: { q: UseQueryResult<Dashboard, ApiError>; onExplore: (id: string, transform: string) => void }) {
+export function DashboardTab({ q }: { q: UseQueryResult<Dashboard, ApiError> }) {
   const d = q.data;
   const groups = useMemo(() => {
     if (!d) return [];
@@ -70,7 +73,7 @@ export function DashboardTab({ q, onExplore }: { q: UseQueryResult<Dashboard, Ap
                 .sort()
                 .pop()}
             >
-              {() => <Indicators rows={rows} onExplore={onExplore} />}
+              {() => <Indicators rows={rows} />}
             </Panel>
           ))}
         </div>
@@ -87,7 +90,7 @@ function Headline({ d }: { d: Dashboard }) {
   return (
     <StatGrid min={140}>
       {tiles.map(([r, label]) => (
-        <StatTile key={r.id} size="sm" label={label} value={fmtUnits(r.latest, r.units)} caption={`${fmtUnits(r.change?.["1M"], r.units, { signed: true, change: true })} 1M · ${fmtDate(r.date, "short").toUpperCase()}`} />
+        <PickTile key={r.id} id={r.id} label={label} value={fmtUnits(r.latest, r.units)} caption={`${fmtUnits(r.change?.["1M"], r.units, { signed: true, change: true })} 1M · ${fmtDate(r.date, "short").toUpperCase()}`} />
       ))}
       {sahm && (
         <StatTile size="sm" label="SAHM" info={INFO.sahm} value={`${fmtNum(sahm.value, 2)} PP`} tone={sahm.triggered ? "loss" : "neutral"} caption={<span className={sahm.triggered ? "loss" : ""}>{sahm.triggered ? "TRIGGERED" : "BELOW"} · {fmtNum(sahm.threshold, 2)} PP{sahm.basis === "first published" ? " · AS FIRST PUBLISHED" : sahm.basis === "revised" ? " · REVISED" : ""}</span>} />
@@ -96,7 +99,8 @@ function Headline({ d }: { d: Dashboard }) {
   );
 }
 
-function Indicators({ rows, onExplore }: { rows: DashboardRow[]; onExplore: (id: string, transform: string) => void }) {
+function Indicators({ rows }: { rows: DashboardRow[] }) {
+  const { sel, pick } = useMacroSel();
   const cols: Column<DashboardRow>[] = [
     { key: "id", label: "Series", render: (r) => <span className="num" title={r.name}>{r.id}</span> },
     {
@@ -124,5 +128,5 @@ function Indicators({ rows, onExplore }: { rows: DashboardRow[]; onExplore: (id:
     { key: "spark", label: "3Y", sortable: false, hideBelow: 1200, render: (r) => (r.sparkline && r.sparkline.values.length > 2 ? <Sparkline values={r.sparkline.values} width={72} height={16} color="var(--ink)" area={false} strokeWidth={1} title={`${r.id}, last 3 years`} /> : <span className="mc-dim">—</span>) },
     { key: "date", label: "As of", numeric: true, hideBelow: 900, render: (r) => <span>{r.date ? fmtDate(r.date, "short-year").toUpperCase() : "—"}</span> },
   ];
-  return <DataTable<DashboardRow> columns={cols} rows={rows} rowKey={(r) => r.id} compact onRowClick={(r) => ok(r) && onExplore(r.id, r.transform)} />;
+  return <DataTable<DashboardRow> columns={cols} rows={rows} rowKey={(r) => r.id} compact className="in-pick" isActive={(r) => r.id === sel} onRowClick={(r) => pick(r.id)} />;
 }

@@ -33,3 +33,45 @@
   line-height: 1;
   color: var(--ink-2);
 }
+
+/* The three days the band's figure rules off, as buttons: in the reading and under DAILY RETURNS. */
+.tk-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.tk-day {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0 var(--sp-3);
+  align-items: baseline;
+  padding: var(--sp-1) var(--sp-2);
+  border: var(--rule-faint);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.tk-day.on {
+  border: var(--rule);
+}
+.tk-day-k {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.06em;
+  color: var(--ink-2);
+}
+.tk-day-v {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  justify-self: end;
+}
+.tk-day-v.loss {
+  color: var(--signal);
+}
+.tk-day-d {
+  grid-column: 1 / -1;
+  font-size: var(--fs-2xs);
+  color: var(--ink-2);
+}

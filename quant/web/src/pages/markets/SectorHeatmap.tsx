@@ -4,9 +4,10 @@
  * capped so ink text keeps 4.5:1. The tint is passed as the CSS custom property --tile.
  */
 import type { CSSProperties } from "react";
-import { useNavigate } from "react-router-dom";
 import { fmtPct, fmtSignedPct } from "../../lib/format";
+import { selClass } from "../../instrument";
 import type { OverviewRow, PeriodKey } from "./data";
+import { useMarketsSel } from "./sel";
 
 export function tileColor(v: number | null | undefined, scale: number): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "var(--paper-2)";
@@ -16,7 +17,7 @@ export function tileColor(v: number | null | undefined, scale: number): string {
 }
 
 export function SectorHeatmap({ rows, period, scale }: { rows: OverviewRow[]; period: PeriodKey; scale: number }) {
-  const nav = useNavigate();
+  const { sel, peers, pick } = useMarketsSel();
   const sorted = [...rows].sort((a, b) => {
     if (a.error && !b.error) return 1;
     if (b.error && !a.error) return -1;
@@ -32,9 +33,11 @@ export function SectorHeatmap({ rows, period, scale }: { rows: OverviewRow[]; pe
             <button
               key={r.ticker}
               role="listitem"
-              className={`mk-tile ${r.error ? "mk-tile-off" : ""} ${strong ? "mk-tile-strong" : ""}`}
+              data-sel
+              aria-pressed={sel === r.ticker}
+              className={`mk-tile ${r.error ? "mk-tile-off" : ""} ${strong ? "mk-tile-strong" : ""} ${selClass(sel, r.ticker, peers)}`}
               style={{ "--tile": tileColor(v, scale) } as CSSProperties}
-              onClick={() => !r.error && nav(`/ticker/${encodeURIComponent(r.ticker)}`)}
+              onClick={() => !r.error && pick(r.ticker)}
               disabled={!!r.error}
               title={r.error ?? `${r.ticker} ${fmtSignedPct(v)}`}
             >

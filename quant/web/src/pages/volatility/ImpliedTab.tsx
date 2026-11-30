@@ -7,6 +7,8 @@
  *    lazy), static-arbitrage checks, and the parity-implied forward / rate / yield per expiry;
  *  - beside the per-slice SVI surface, the SSVI one on the same grid (completion task 4.5) and the nightly
  *    vol.surface_league's three scores for both (./SurfaceLeague).
+ * The per-expiry tables (butterfly, calendar, parity) take part in the page's selection (./sel): a row is an
+ * expiry, pressing it selects it, and the term and skew charts rule the selected expiry's days.
  */
 import { lazy, Suspense, useMemo, useState } from "react";
 import { ChartSkeleton, DataTable, Panel, Section, SegmentedControl, StatGrid, StatTile, Toggle, type Column } from "../../components";
@@ -15,6 +17,7 @@ import { Absent, Note } from "../../design";
 import { fmtNum, fmtPct, fmtSci, fmtSignedPct } from "../../lib/format";
 import { dayTicks } from "./derive";
 import { INFO } from "./info";
+import { useVolSel } from "./sel";
 import { SurfaceLeagueView, SurfaceModelLine } from "./SurfaceLeague";
 import { Check, KV, Readline, expiryLabel, fmtDays, fmtVolPts, type useChain, type useSurface } from "./shared";
 import type { CalendarCheck, Chain, SliceSummary, Surface, TermRow } from "./types";
@@ -238,8 +241,16 @@ function SmilePanel({ c }: { c: Chain }) {
 }
 
 // ------------------------------------------------------------------ term structure & skew
+/** The selected expiry as a rule at its days to expiry, when the chart's rows carry it. */
+function useSelRule(rows: TermRow[]) {
+  const { sel } = useVolSel();
+  const row = sel ? rows.find((r) => r.slice === sel) : undefined;
+  return useMemo(() => (row ? [{ at: row.dte, label: fmtDays(row.dte), tone: "ink" as const, dash: "solid" as const }] : []), [row]);
+}
+
 function TermChart({ d }: { d: Surface }) {
   const rows = d.term_structure;
+  const vlines = useSelRule(rows);
   const x = rows.map((r) => r.dte);
   const series: XYSeries[] = [
     { name: "ATM", y: rows.map((r) => r.atm_iv ?? null), tone: "ink", width: 1.5, span: true },
@@ -254,12 +265,13 @@ function TermChart({ d }: { d: Surface }) {
           { k: "MODEL-FREE 30D", v: fmtPct(d.vix_style_30d ? d.vix_style_30d.index / 100 : null, 1) },
         ]}
       />
-      <XYChart x={x} series={series} logX xTicks={dayTicks(x)} yFormat="pct" digits={1} height={280} xTitle="Days to expiry" ariaLabel="Implied volatility term structure" />
+      <XYChart x={x} series={series} logX xTicks={dayTicks(x)} yFormat="pct" digits={1} height={280} vlines={vlines} xTitle="Days to expiry" ariaLabel="Implied volatility term structure" />
     </>
   );
 }
 
 function SkewChart({ rows }: { rows: TermRow[] }) {
+  const vlines = useSelRule(rows);
   const x = rows.map((r) => r.dte);
   const col = (k: keyof TermRow) => rows.map((r) => (r[k] as number | null | undefined) ?? null);
   const series: XYSeries[] = [
@@ -268,11 +280,12 @@ function SkewChart({ rows }: { rows: TermRow[] }) {
     { name: "BF 25Δ", y: col("bf_25d"), tone: "ink2", span: true },
     { name: "BF 10Δ", y: col("bf_10d"), tone: "ink2", dash: "dot", span: true },
   ];
-  return <XYChart x={x} series={series} logX xTicks={dayTicks(x)} yFormat="pct" digits={2} height={308} hlines={[{ at: 0, label: "0", tone: "ink2", dash: "solid" }]} xTitle="Days to expiry" ariaLabel="Risk reversals and butterflies by expiry" />;
+  return <XYChart x={x} series={series} logX xTicks={dayTicks(x)} yFormat="pct" digits={2} height={308} hlines={[{ at: 0, label: "0", tone: "ink2", dash: "solid" }]} vlines={vlines} xTitle="Days to expiry" ariaLabel="Risk reversals and butterflies by expiry" />;
 }
 
 // ------------------------------------------------------------------ arbitrage
 function ArbPanel({ d }: { d: Surface }) {
+  const { sel, pickExpiry } = useVolSel();
   const smiles = d.smiles;
   const nbOk = smiles.filter((s) => s.fit.butterfly.arbitrage_free).length;
   const ncOk = d.calendar.filter((c) => !c.violation).length;
@@ -307,11 +320,11 @@ function ArbPanel({ d }: { d: Surface }) {
       <div className="vx-arb-grid">
         <div>
           <h4 className="vx-table-title">Across strikes · per expiry</h4>
-          <DataTable columns={bcols} rows={brows} rowKey={(r) => r.slice} />
+          <DataTable columns={bcols} rows={brows} rowKey={(r) => r.slice} className="in-pick" isActive={(r) => r.slice === sel} onRowClick={(r) => pickExpiry(r.slice)} />
         </div>
         <div>
           <h4 className="vx-table-title">Across maturities · adjacent pairs · common quoted range</h4>
-          <DataTable columns={ccols} rows={d.calendar} rowKey={(c) => `${c.T1}-${c.T2}`} />
+          <DataTable columns={ccols} rows={d.calendar} rowKey={(c) => `${c.T1}-${c.T2}`} className="in-pick" isActive={(c) => sel != null && (Tlabel(c.T1) === sel || Tlabel(c.T2) === sel)} />
         </div>
       </div>
     </div>
@@ -320,6 +333,7 @@ function ArbPanel({ d }: { d: Surface }) {
 
 // ------------------------------------------------------------------ parity
 function ParityTable({ rows, spot }: { rows: SliceSummary[]; spot: number }) {
+  const { sel, pickExpiry } = useVolSel();
   const cols: Column<SliceSummary>[] = [
     { key: "slice", label: "Expiry", render: (r) => <span className="num">{r.slice}{r.settlement === "AM" ? " · AM" : ""}</span> },
     { key: "dte", label: "Days", numeric: true, format: fmtDays },
@@ -333,5 +347,5 @@ function ParityTable({ rows, spot }: { rows: SliceSummary[]; spot: number }) {
     { key: "parity_rmse", label: "RMSE", numeric: true, format: (v) => fmtNum(v, 3), hideBelow: 900 },
     { key: "n_valid", label: "Valid / listed", numeric: true, render: (r) => <span className="num">{r.n_valid} / {r.n_contracts}</span>, hideBelow: 600 },
   ];
-  return <DataTable columns={cols} rows={rows} rowKey={(r) => r.slice} maxHeight={440} />;
+  return <DataTable columns={cols} rows={rows} rowKey={(r) => r.slice} maxHeight={440} className="in-pick" isActive={(r) => r.slice === sel} onRowClick={(r) => pickExpiry(r.slice)} />;
 }

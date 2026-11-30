@@ -9,6 +9,7 @@ import { fmtDate, fmtNum, fmtPct, fmtSignedPct, signClass } from "../../lib/form
 import { useApiPost } from "../../lib/query";
 import type { PortfolioIn } from "../../lib/types";
 import { INFO } from "./info";
+import { usePortfolioSel } from "./sel";
 import { KV, Readline, RunButton, useCommitted, usd } from "./shared";
 import type { ConditionalPosition, ConditionalStressOut, HistoricalStressOut, ScenarioPosition, ScenarioResult } from "./types";
 
@@ -94,6 +95,7 @@ function ScenarioPath({ s }: { s: ScenarioResult }) {
 }
 
 function ScenarioPositions({ s }: { s: ScenarioResult }) {
+  const { sel, pick } = usePortfolioSel();
   const cols: Column<ScenarioPosition>[] = [
     {
       key: "ticker",
@@ -115,7 +117,7 @@ function ScenarioPositions({ s }: { s: ScenarioResult }) {
     { key: "contribution", label: "Contrib", numeric: true, format: (v) => fmtSignedPct(v, 2), color: "sign" },
     { key: "pnl_usd", label: "P&L", numeric: true, format: (v) => usd(v, true), color: "sign" },
   ];
-  return <DataTable rows={s.positions} columns={cols} rowKey={(r) => r.ticker} defaultSort={{ key: "contribution", dir: "asc" }} compact />;
+  return <DataTable rows={s.positions} columns={cols} rowKey={(r) => r.ticker} defaultSort={{ key: "contribution", dir: "asc" }} compact className="in-pick" isActive={(r) => r.ticker === sel} onRowClick={pick ? (r) => pick(r.ticker) : undefined} />;
 }
 
 // =================================================================== conditional
@@ -186,6 +188,7 @@ function ConditionalSection({ req }: { req: PortfolioIn }) {
 }
 
 function ConditionalResult({ d }: { d: ConditionalStressOut }) {
+  const { sel, pick } = usePortfolioSel();
   const rows = [...d.positions].sort((a, b) => a.pnl_usd - b.pnl_usd);
   const cols: Column<ConditionalPosition>[] = [
     { key: "ticker", label: "Holding", render: (r) => <span className="pl-model"><span className="num">{r.ticker}</span>{r.shocked && <span className="pl-tag">SHOCKED</span>}</span> },
@@ -205,7 +208,7 @@ function ConditionalResult({ d }: { d: ConditionalStressOut }) {
         ]}
       />
       <div className="grid-2">
-        <BarChart horizontal colorBySign x={rows.map((r) => r.ticker)} y={rows.map((r) => r.pnl_usd)} yFormat="usd" digits={0} height={Math.max(160, rows.length * 26 + 12)} />
+        <BarChart horizontal colorBySign x={rows.map((r) => r.ticker)} y={rows.map((r) => r.pnl_usd)} yFormat="usd" digits={0} height={Math.max(160, rows.length * 26 + 12)} onClick={pick ? (ev) => ev?.points?.[0] && pick(String(ev.points[0].x)) : undefined} />
         <KV
           rows={[
             { label: "Expected P&L", value: usd(d.pnl_usd, true), tone: signClass(d.pnl_usd) === "loss" ? "loss" : "" },
@@ -214,7 +217,7 @@ function ConditionalResult({ d }: { d: ConditionalStressOut }) {
           ]}
         />
       </div>
-      <DataTable rows={d.positions} columns={cols} rowKey={(r) => r.ticker} defaultSort={{ key: "pnl_usd", dir: "asc" }} compact />
+      <DataTable rows={d.positions} columns={cols} rowKey={(r) => r.ticker} defaultSort={{ key: "pnl_usd", dir: "asc" }} compact className="in-pick" isActive={(r) => r.ticker === sel} onRowClick={pick ? (r) => pick(r.ticker) : undefined} />
     </div>
   );
 }

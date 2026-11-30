@@ -15,6 +15,7 @@ import type { ApiError } from "../../lib/api";
 import { fmtNum, fmtPct } from "../../lib/format";
 import { currentInUniverse } from "./config";
 import { COV_CODE, INFO, METHOD_CODE, METHOD_DOC, RETURNS_CODE } from "./info";
+import { useOptSel } from "./sel";
 import { BarCell, QPanel, Readline, sortBy, sym, useOpt } from "./shared";
 import type { OptimizeOut } from "./types";
 
@@ -155,6 +156,9 @@ function Headline({ d, current }: { d: OptimizeOut; current: Record<string, numb
 type Row = { ticker: string; weight: number; current: number | null; trade: number | null; rc: number; mu: number | null; vol: number; sharpe: number | null; hist: number };
 
 function AllocationTable({ d, current }: { d: OptimizeOut; current: Record<string, number> | null }) {
+  const { candidate, tickers, pick } = useOptSel();
+  // A selected portfolio other than the chosen one (whose weights are the Weight column) gets its own column.
+  const other = candidate && candidate.kind !== "chosen" && candidate.kind !== "current" && candidate.weights ? candidate : null;
   const rows = useMemo<Row[]>(() => {
     const assets = new Map(d.assets.map((a) => [a.ticker, a]));
     return d.allocation.map((a) => {
@@ -169,12 +173,13 @@ function AllocationTable({ d, current }: { d: OptimizeOut; current: Record<strin
       key: "ticker",
       label: "Asset",
       render: (r) => (
-        <Link to={`/ticker/${r.ticker}`} className="num op-tk">
+        <Link to={`/ticker/${r.ticker}`} className="num op-tk" onClick={(e) => e.stopPropagation()}>
           {r.ticker}
         </Link>
       ),
     },
     { key: "weight", label: "Weight", numeric: true, render: (r) => <BarCell v={r.weight} max={maxW} text={fmtPct(r.weight, 1)} />, width: "18%" },
+    ...(other ? [{ key: "selected", label: other.code, title: "The selected portfolio's weight", numeric: true, value: (r: Row) => other.weights?.[r.ticker] ?? 0, format: (v: number) => fmtPct(v, 1) } as Column<Row>] : []),
     ...(current
       ? [
           { key: "current", label: "Current", numeric: true, format: (v: number) => fmtPct(v, 1), hideBelow: 600 } as Column<Row>,
@@ -187,7 +192,7 @@ function AllocationTable({ d, current }: { d: OptimizeOut; current: Record<strin
     { key: "vol", label: "Vol", numeric: true, format: (v) => fmtPct(v, 1), info: "vol", hideBelow: 900 },
     { key: "sharpe", label: "SR", numeric: true, format: (v) => fmtNum(v, 2), info: "sharpe", hideBelow: 900 },
   ];
-  return <DataTable<Row> columns={cols} rows={rows} rowKey={(r) => r.ticker} defaultSort={{ key: "weight", dir: "desc" }} />;
+  return <DataTable<Row> columns={cols} rows={rows} rowKey={(r) => r.ticker} defaultSort={{ key: "weight", dir: "desc" }} className="in-pick" isActive={(r) => tickers.has(r.ticker)} onRowClick={(r) => pick(r.ticker)} />;
 }
 
 // ------------------------------------------------------------------ bisection
@@ -218,6 +223,7 @@ function Bisection({ steps }: { steps: { left: string[]; right: string[]; alpha:
 type MuRow = { ticker: string; mu: number; hist: number | null; diff: number | null };
 
 function Expected({ d }: { d: OptimizeOut }) {
+  const { tickers, pick } = useOptSel();
   const e = d.expected_returns;
   const order = useMemo(() => sortBy(d.universe.tickers, e.mu), [d, e]);
   const se = e.standard_error;
@@ -236,5 +242,5 @@ function Expected({ d }: { d: OptimizeOut }) {
     { key: "hist", label: sym("μ hist"), numeric: true, format: (v) => fmtPct(v, 2, { signed: true }) },
     { key: "diff", label: "Δ", numeric: true, format: (v) => fmtPct(v, 2, { signed: true }) },
   ];
-  return <DataTable<MuRow> columns={cols} rows={rows} rowKey={(r) => r.ticker} />;
+  return <DataTable<MuRow> columns={cols} rows={rows} rowKey={(r) => r.ticker} className="in-pick" isActive={(r) => tickers.has(r.ticker)} onRowClick={(r) => pick(r.ticker)} />;
 }

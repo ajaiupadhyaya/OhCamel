@@ -7,12 +7,20 @@
  * calendar-month table are display transforms of the adjusted closes on screen, computed in the
  * browser (./ticker/derive.ts, lib/stats.ts); each cell says so in its notes. Paper Tape: ruled
  * Cells, caps labels, mono numbers, signal red only for a loss.
+ *
+ * The page is an <Instrument> (src/instrument): the band's scope is the distribution of the window's
+ * daily returns, one bar per bin, with a rule at the last session, the worst day and the best day
+ * (./ticker/model.ts); the reading beside it (./ticker/TickerRail.tsx) says the tape in sentences.
+ * One selection (`?sel=last|worst|best`) lights that day's rule, the bar that holds it and its
+ * button under the DAILY RETURNS cell, and the reading then describes that day. The price chart
+ * stays the first cell of the ledger.
  */
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { XYChart } from "../charts/XYChart";
 import { DataTable, HistogramChart, Page, Panel, SegmentedControl, StatGrid, StatTile, Toggle, useTabParam, type Column } from "../components";
 import { Note } from "../design";
+import { Instrument, Scope, useSelection, type Axis } from "../instrument";
 import { DataUnavailableError } from "../lib/api";
 import { fmtCompact, fmtDate, fmtNum, fmtPct, fmtSignedPct, signClass } from "../lib/format";
 import { useUniverses } from "../lib/market";
@@ -22,6 +30,8 @@ import { pathStats, rollingVol, simpleReturns } from "../lib/stats";
 import type { Envelope, FramePayload } from "../lib/types";
 import { useOverview } from "./markets/data";
 import { RANGES, drawdown, monthlyTable, sliceWindow, type MonthRow, type Range, type View } from "./ticker/derive";
+import { isDayKey, scopeOf, tape, type DayKey } from "./ticker/model";
+import { DayPicks, TickerRail } from "./ticker/TickerRail";
 import "./ticker/ticker.css";
 
 interface History extends Envelope {
@@ -56,6 +66,16 @@ export default function Ticker() {
   const view = useMemo(() => (hist.data ? sliceWindow(hist.data.ohlcv, range) : null), [hist.data, range]);
   const stats = useMemo(() => (view ? pathStats(view.dates, view.adj) : null), [view]);
   const last = hist.data?.last ?? undefined;
+
+  // The band: the window's daily returns as a distribution, and the one selected day.
+  const [rawSel, setSel] = useSelection();
+  const tp = useMemo(() => (view ? tape(view.dates, view.adj) : null), [view]);
+  const sel: DayKey | null = isDayKey(rawSel) && tp?.[rawSel] ? rawSel : null;
+  const figure = useMemo(() => scopeOf(tp, sel), [tp, sel]);
+  const pick = useCallback((key: DayKey) => setSel(key), [setSel]);
+  const xAxis = useMemo<Axis>(() => ({ label: `daily return, ${range} window`, fmt: (v) => fmtSignedPct(v, 1), zero: true }), [range]);
+  const yAxis = useMemo<Axis>(() => ({ label: "sessions", fmt: (v) => (Number.isInteger(v) ? fmtNum(v, 0) : ""), zero: true }), []);
+  const span = useMemo(() => (view && view.dates.length ? { first: view.dates[0], last: view.dates[view.dates.length - 1] } : null), [view]);
   const inBook = portfolio.holdings.some((h) => h.ticker === ticker);
   const addToBook = () => setHoldings([...portfolio.holdings.map((h) => ({ ...h, weight: h.weight * (1 - 1 / (portfolio.holdings.length + 1)) })), { ticker, weight: 1 / (portfolio.holdings.length + 1) }]);
 
@@ -98,6 +118,29 @@ export default function Ticker() {
         </div>
       }
     >
+     <Instrument
+      selected={sel != null}
+      scope={
+        <Scope
+          ariaLabel={`${ticker} daily returns over the ${range} window, counted by size, with the last, worst and best sessions ruled`}
+          x={xAxis}
+          y={yAxis}
+          bars={figure.bars}
+          marks={figure.marks}
+          sel={sel}
+          onSelect={setSel}
+          empty={hist.isLoading ? "Reading the price history…" : hist.isError ? "The price history could not be read, so there are no returns to draw." : "This window holds fewer than two closes, so it has no daily return to draw."}
+          legend={
+            <>
+              <span>bar: sessions with a return in that range</span>
+              <span className="neg">left of zero: down days</span>
+              <span>rule: one session's return</span>
+            </>
+          }
+        />
+      }
+      rail={<TickerRail ticker={ticker} name={name} range={range} window={span} tape={tp} stats={stats} row={row} overview={ov.data} history={hist.data} loading={hist.isLoading} error={hist.error} sel={sel} pick={pick} />}
+     >
       <Panel<History>
         title={`PRICE · ADJ CLOSE · ${range}`}
         query={hist}
@@ -186,6 +229,7 @@ export default function Ticker() {
             </Panel>
             <Panel title={`DAILY RETURNS · ${range}`} loading={hist.isLoading} error={hist.error} notes={BROWSER} provenance={[]} skeletonHeight={240} asOf={last}>
               {view && stats && <HistogramChart values={simpleReturns(view.adj)} format="pct" digits={2} vlines={[{ x: stats.q05, label: `Q05 ${fmtPct(stats.q05, 2)}` }]} height={240} />}
+              {tp && tp.days.length > 0 && <DayPicks tape={tp} sel={sel} pick={pick} />}
             </Panel>
             <Panel title={`VOLUME · ${range}`} loading={hist.isLoading} error={hist.error} notes={[]} provenance={[]} skeletonHeight={240} asOf={last}>
               {view && <VolumeFigures view={view} />}
@@ -197,6 +241,7 @@ export default function Ticker() {
           </Panel>
         </>
       )}
+     </Instrument>
     </Page>
   );
 }

@@ -4,6 +4,7 @@
  * rolling statistics, return distribution and the PSR / MinTRL "is this luck?" read-out.
  */
 import { useMemo, useState, type CSSProperties } from "react";
+import { overviewBody, useOverviewSettings, type OverviewSettings } from "./overview";
 import { Callout, DataTable, NumberField, Panel, Section, SegmentedControl, StatGrid, StatTile, TimeSeriesChart, Toggle, type Column, type LineSeries } from "../../components";
 import { XYChart } from "../../charts/XYChart";
 import { Absent, Verdict } from "../../design";
@@ -23,12 +24,12 @@ const REBALANCE: { value: Rebalance; label: string; title: string }[] = [
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]; // monthly_table keys
 
-export function OverviewTab({ req }: { req: PortfolioIn }) {
-  const [rebalance, setRebalance] = useState<Rebalance>("monthly");
-  const [hurdle, setHurdle] = useState(0);
-  const [conf, setConf] = useState<"0.9" | "0.95" | "0.99">("0.95");
+/** `settings` are the page's (so its reading asks for the same tear sheet); absent, the tab keeps its own. */
+export function OverviewTab({ req, settings }: { req: PortfolioIn; settings?: OverviewSettings }) {
+  const own = useOverviewSettings();
+  const { rebalance, setRebalance, hurdle, setHurdle, conf, setConf } = settings ?? own;
   const [logY, setLogY] = useState(false);
-  const body = useMemo(() => ({ ...req, rebalance, sr_benchmark: hurdle, psr_confidence: Number(conf), top_drawdowns: 5 }), [req, rebalance, hurdle, conf]);
+  const body = useMemo(() => overviewBody(req, { rebalance, hurdle, conf }), [req, rebalance, hurdle, conf]);
   const q = useApiPost<PerformanceOut>("/performance/analyze", body);
   const bench = req.benchmark || "SPY";
   const notional = req.notional ?? 1_000_000;

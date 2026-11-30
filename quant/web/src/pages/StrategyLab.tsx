@@ -13,20 +13,30 @@
  * FARM reads farm.sweep (P4) and MODELS reads models.xs_lgbm (P5, EXP-Q01) through
  * GET /api/artifacts/{kind}/latest; before Lane M's first run they read NOT YET RUN.
  * Every result leads with its verdict. Page-local components live in ./research/ (`sl-`).
+ *
+ * The page is an <Instrument> (src/instrument): pinned above the sections and staying as they change, the farm as
+ * one figure -- every leaderboard cell at its out-of-sample Sharpe against its farm-deflated Sharpe, the charter's
+ * DSR gate as a rule (./research/model.ts) -- with its reading beside it (./research/FarmRail.tsx). One selection
+ * (`?sel=<cell_id>`) is shared with the farm's leaderboard.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Page, Skeleton, Tabs, useTabParam } from "../components";
 import { Absent } from "../design";
+import { Instrument, Scope, ShapeKey, useSelection, type Axis } from "../instrument";
 import type { ApiError } from "../lib/api";
-import { fmtDate } from "../lib/format";
+import { fmtDate, fmtNum } from "../lib/format";
 import { usePortfolio } from "../lib/portfolio";
 import { useApiPost, useApiQuery } from "../lib/query";
 import { BacktestTab } from "./research/BacktestTab";
 import { Catalog, StrategyFoot } from "./research/Catalog";
 import { CostsTab } from "./research/CostsTab";
 import { DEFAULT_STRATEGY, baseBody, initialConfig, type BaseBody, type LabConfig } from "./research/config";
-import { FarmView } from "./research/Farm";
+import { CHARTER } from "./research/derive";
+import { FarmView, costsSource } from "./research/Farm";
+import { FarmRail } from "./research/FarmRail";
+import { farmField, pickOf } from "./research/model";
+import { useFarm } from "./research/useFarm";
 import { ModelsView } from "./research/Models";
 import { WatchView } from "./research/Watch";
 import { SetupRail } from "./research/Setup";
@@ -50,6 +60,18 @@ export default function StrategyLab() {
   const [view, setView] = useTabParam<View>("view", "lab");
   const catalog = useApiQuery<CatalogT>("/backtest/strategies", undefined, { staleTime: Infinity });
   const health = useApiQuery<{ offline?: boolean }>("/health", undefined, { staleTime: Infinity });
+
+  // The instrument: the farm's cells, the one selection, and what it names.
+  const farm = useFarm();
+  const [sel, setSel] = useSelection();
+  const names = useMemo(() => Object.fromEntries((catalog.data?.strategies ?? []).map((s) => [s.key, s.name])), [catalog.data]);
+  const nameOf = useCallback((k: string) => names[k] ?? k.replace(/_/g, " "), [names]);
+  const field = useMemo(() => farmField(farm.board, nameOf), [farm.board, nameOf]);
+  const picked = useMemo(() => pickOf(sel, farm.board, farm.cells), [sel, farm.board, farm.cells]);
+  const xAxis = useMemo<Axis>(() => ({ label: "out-of-sample Sharpe, annualised", fmt: (v) => fmtNum(v, 1) }), []);
+  const yAxis = useMemo<Axis>(() => ({ label: "Sharpe deflated by every farm trial (DSR)", fmt: (v) => fmtNum(v, 2) }), []);
+  const empty = farm.state === "loading" ? "Reading the farm…" : farm.state === "not-run" ? "The strategy farm has not run yet." : farm.state !== "ready" ? "The farm's latest run could not be read." : "No farm cell has both an out-of-sample Sharpe and a deflated Sharpe to place.";
+
   return (
     <Page
       title="Strategy Lab"
@@ -60,10 +82,37 @@ export default function StrategyLab() {
         </>
       }
     >
-      <div className="sl-sections">
-        <Tabs<View> items={VIEWS} value={view} onChange={setView} />
-      </div>
-      {view === "farm" ? <FarmView /> : view === "models" ? <ModelsView /> : view === "watch" ? <WatchView /> : <Lab catalog={catalog} />}
+      <Instrument
+        selected={picked != null}
+        scope={
+          <Scope
+            ariaLabel="Each farm cell's out-of-sample Sharpe against its Sharpe deflated by every farm trial, with the charter's DSR gate"
+            x={xAxis}
+            y={yAxis}
+            points={field.points}
+            marks={field.marks}
+            sel={sel}
+            onSelect={setSel}
+            empty={empty}
+            legend={
+              <>
+                <span><ShapeKey shape="square" />pass</span>
+                <span><ShapeKey shape="circle" />fail</span>
+                <span><ShapeKey shape="diamond" />insufficient data</span>
+                <span className="neg">failed a gate</span>
+                <span>rule: DSR at least {fmtNum(CHARTER.dsr, 2)}</span>
+                {field.unplaced > 0 && <span>{field.unplaced} without a value, in the leaderboard only</span>}
+              </>
+            }
+          />
+        }
+        rail={<FarmRail picked={picked} farm={farm} nameOf={nameOf} costs={costsSource(farm.manifest)} onFarm={view === "farm"} pick={setSel} />}
+      >
+        <div className="sl-sections">
+          <Tabs<View> items={VIEWS} value={view} onChange={setView} />
+        </div>
+        {view === "farm" ? <FarmView /> : view === "models" ? <ModelsView /> : view === "watch" ? <WatchView /> : <Lab catalog={catalog} />}
+      </Instrument>
     </Page>
   );
 }

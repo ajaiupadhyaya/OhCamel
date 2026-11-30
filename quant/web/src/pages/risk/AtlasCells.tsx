@@ -3,6 +3,8 @@
  * members, FHS against a Student-t copula, 1D and 10D. Two Cells over one artifact: the
  * summary pivot (FHS beside t-copula for the chosen α and horizon) and the Euler ES split of
  * one book. Before the product has run both read INSUFFICIENT DATA · NOT YET RUN.
+ * The cells take part in the page's selection (./sel.ts): a book's row selects it (`book:<name>`), and the Euler
+ * split follows the selected book. Inside the page the confidence and horizon are the page's, so its scope agrees.
  */
 import { useState } from "react";
 import { ArtifactCell, DataTable, SegmentedControl, Select, Skeleton, type Column } from "../../components";
@@ -11,13 +13,17 @@ import { KINDS, useArtifactTable, type Manifest } from "../../lib/artifacts";
 import { fmtNum, fmtPct } from "../../lib/format";
 import { ShareRows } from "../portfolio/shared";
 import { atlasBooks, atlasRows, eulerRows, type AtlasBook } from "./atlas";
-
-type Alpha = "0.95" | "0.99";
-type H = "1" | "10";
+import { bookId, bookOf } from "./model";
+import { useRiskSel, type Alpha, type Horizon as H } from "./sel";
 
 export function Atlas({ seedAlpha, seedH }: { seedAlpha: Alpha; seedH: H }) {
-  const [alpha, setAlpha] = useState<Alpha>(seedAlpha);
-  const [h, setH] = useState<H>(seedH);
+  const page = useRiskSel().atlas;
+  const [ownAlpha, setOwnAlpha] = useState<Alpha>(seedAlpha);
+  const [ownH, setOwnH] = useState<H>(seedH);
+  const alpha = page?.alpha ?? ownAlpha;
+  const h = page?.h ?? ownH;
+  const setAlpha = page?.setAlpha ?? setOwnAlpha;
+  const setH = page?.setH ?? setOwnH;
   const controls = (
     <>
       <SegmentedControl size="sm" ariaLabel="Atlas confidence" options={[{ value: "0.95", label: "95" }, { value: "0.99", label: "99" }]} value={alpha} onChange={setAlpha} />
@@ -48,6 +54,7 @@ function TableState({ m, table, q }: { m: Manifest; table: string; q: ReturnType
 }
 
 function AtlasSummary({ m, alpha, h }: { m: Manifest; alpha: number; h: number }) {
+  const { sel, pick } = useRiskSel();
   const q = useTable(m, "summary");
   const blocked = TableState({ m, table: "summary", q });
   if (blocked) return blocked;
@@ -67,7 +74,7 @@ function AtlasSummary({ m, alpha, h }: { m: Manifest; alpha: number; h: number }
   return (
     <>
       {paths != null && <div className="pl-meta num">PATHS {fmtNum(paths, 0)} · {books.length} BOOKS</div>}
-      <DataTable rows={books} columns={cols} rowKey={(r) => r.book} defaultSort={{ key: "fhs_var", dir: "desc" }} compact />
+      <DataTable rows={books} columns={cols} rowKey={(r) => r.book} defaultSort={{ key: "fhs_var", dir: "desc" }} compact className="in-pick" isActive={(r) => bookId(r.book) === sel} onRowClick={(r) => pick(bookId(r.book))} />
     </>
   );
 }
@@ -76,15 +83,22 @@ function AtlasEuler({ m, alpha, h }: { m: Manifest; alpha: number; h: number }) 
   const sq = useTable(m, "summary");
   const eq = useTable(m, "euler");
   const [book, setBook] = useState<string | null>(null);
+  const { sel, pick } = useRiskSel();
   const blocked = TableState({ m, table: "euler", q: eq });
   if (blocked) return blocked;
   const books = [...new Set((atlasRows(sq.data) ?? []).map((r) => r.book))];
-  const shown = book ?? books[0] ?? (eq.data?.[0]?.book as string | undefined) ?? "";
+  // The selected book, when there is one, is the book split; choosing another here selects it.
+  const picked = bookOf(sel);
+  const choose = (b: string) => {
+    setBook(b);
+    if (picked != null && b !== picked) pick(bookId(b));
+  };
+  const shown = (picked != null && books.includes(picked) ? picked : null) ?? book ?? books[0] ?? (eq.data?.[0]?.book as string | undefined) ?? "";
   const rows = eulerRows(eq.data, shown, { method: "fhs", alpha, horizon: h });
   if (!rows) return <Absent reason="UNKNOWN TABLE SHAPE" source={`${KINDS.atlas}/${m.id}/euler`} />;
   return (
     <>
-      {books.length > 1 && <Select ariaLabel="Atlas book" value={shown} onChange={setBook} options={books.map((b) => ({ value: b, label: b.toUpperCase() }))} />}
+      {books.length > 1 && <Select ariaLabel="Atlas book" value={shown} onChange={choose} options={books.map((b) => ({ value: b, label: b.toUpperCase() }))} />}
       {rows.length ? <ShareRows rows={rows} riskLabel="ES SHARE" /> : <Absent reason={`NO EULER ROWS · ${shown.toUpperCase()}`} source={`${KINDS.atlas}/${m.id}/euler`} />}
     </>
   );

@@ -4,6 +4,7 @@
  */
 import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { InfoTip, type InfoProp } from "../../components";
+import { selClass } from "../../instrument";
 import { fmtCurrency, fmtNum, fmtPct } from "../../lib/format";
 
 /**
@@ -99,8 +100,11 @@ export function Readline({ items }: { items: { k: string; v: ReactNode; tone?: s
 /**
  * Capital against risk, one ruled row per holding: two hairline bars on a shared scale (weight
  * in ink-3, risk share in ink) and the difference in points. Sorted by risk share.
+ *
+ * With `onPick` (the Portfolio page's selection) each row is a holding that can be picked: the ticker is a button,
+ * the picked row stays lit and the rest dim. Without it the rows are plain, as on Risk.
  */
-export function ShareRows({ rows, riskLabel }: { rows: { ticker: string; weight: number; share: number }[]; riskLabel: string }) {
+export function ShareRows({ rows, riskLabel, sel = null, peers, onPick }: { rows: { ticker: string; weight: number; share: number }[]; riskLabel: string; sel?: string | null; peers?: ReadonlySet<string>; onPick?: (ticker: string) => void }) {
   const sorted = [...rows].sort((a, b) => b.share - a.share);
   const max = Math.max(0.01, ...sorted.flatMap((r) => [Math.abs(r.weight), Math.abs(r.share)]));
   const w = (v: number) => `${Math.min(100, (Math.abs(v) / max) * 100)}%`;
@@ -122,8 +126,16 @@ export function ShareRows({ rows, riskLabel }: { rows: { ticker: string; weight:
         </thead>
         <tbody>
           {sorted.map((r) => (
-            <tr key={r.ticker}>
-              <th scope="row" className="num">{r.ticker}</th>
+            <tr key={r.ticker} {...(onPick ? { "data-sel": true, className: `pl-pick-row ${selClass(sel, r.ticker, peers)}`, onClick: () => onPick(r.ticker) } : {})}>
+              <th scope="row" className="num">
+                {onPick ? (
+                  <button type="button" className="pl-pick" aria-pressed={sel === r.ticker}>
+                    {r.ticker}
+                  </button>
+                ) : (
+                  r.ticker
+                )}
+              </th>
               <td className="num">{fmtPct(r.weight, 1)}</td>
               <td className="num">{fmtPct(r.share, 1)}</td>
               <td className="num">{fmtPct(r.share - r.weight, 1, { signed: true })}</td>

@@ -14,6 +14,8 @@ import { useApiPost } from "../../lib/query";
 import { COMPARE_DEFAULT, compareBody, shallowEqualJson, type CompareDraft } from "./config";
 import { beatVerdict, sharpeVerdicts } from "./derive";
 import { COV_CODE, INFO, METHOD_CODE } from "./info";
+import { candidateId } from "./model";
+import { useOptSel } from "./sel";
 import { QPanel, Readline, sym, useOpt } from "./shared";
 import type { CompareOut, CompareStats, MethodName } from "./types";
 
@@ -211,6 +213,9 @@ function Forest({ d }: { d: CompareOut }) {
 
 function ScoreTable({ d }: { d: CompareOut }) {
   type Row = CompareStats & { diff: number | null; p: number | null; ph: number | null; worse: boolean; pm: number | null };
+  const { sel, method, candidates, pick } = useOptSel();
+  // A method's row selects its candidate on the figure: the method's own point, else the chosen portfolio when it is this method.
+  const idOf = (m: MethodName): string | null => candidates.find((c) => c.id === candidateId(m))?.id ?? candidates.find((c) => c.kind === "chosen" && c.method === m)?.id ?? null;
   const rows = useMemo<Row[]>(() => {
     const v = new Map(sharpeVerdicts(d).map((x) => [x.method, x]));
     return d.stats.map((s) => {
@@ -243,5 +248,19 @@ function ScoreTable({ d }: { d: CompareOut }) {
     { key: "ph", label: "p Holm", numeric: true, format: (v) => fmtNum(v, 3), color: (_v, r) => (r.worse ? "loss" : undefined), info: { title: "p-value, Holm-adjusted", text: "The Ledoit–Wolf p corrected for testing every method against 1/N at once. The verdict uses this. Significantly worse is marked in signal.", reference: "Holm (1979), Scand. J. Statistics 6(2)" } },
     { key: "pm", label: "p JK-M", numeric: true, format: (v) => fmtNum(v, 3), hideBelow: 1200, info: { title: "p-value, Jobson–Korkie–Memmel", text: "The classic Sharpe-difference test (normal, independent returns): a cross-check on the robust one.", reference: "Jobson & Korkie (1981); Memmel (2003)" } },
   ];
-  return <DataTable<Row> columns={cols} rows={rows} rowKey={(r) => r.method} defaultSort={{ key: "sharpe", dir: "desc" }} isActive={(r) => r.method === d.method.benchmark} />;
+  return (
+    <DataTable<Row>
+      columns={cols}
+      rows={rows}
+      rowKey={(r) => r.method}
+      defaultSort={{ key: "sharpe", dir: "desc" }}
+      className="in-pick"
+      // With nothing selected the benchmark's row is marked, as before; a selected method takes the mark instead.
+      isActive={(r) => (sel == null ? r.method === d.method.benchmark : r.method === method)}
+      onRowClick={(r) => {
+        const id = idOf(r.method);
+        if (id) pick(id);
+      }}
+    />
+  );
 }

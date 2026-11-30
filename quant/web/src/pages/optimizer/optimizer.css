@@ -679,3 +679,13 @@
     white-space: nowrap;
   }
 }
+
+/* ------------------------------------------------------------ under the instrument's pinned band */
+/* The setup rail pins below the band, not below the nav, and scrolls in what is left of the window. The band
+   stops pinning at 900px wide or 620px tall (styles/instrument.css); the rail stops at 1180px (above). */
+@media (min-width: 1181px) and (min-height: 621px) {
+  .in-ledger .op-rail {
+    top: calc(var(--topbar-h) + var(--in-band-h) + var(--sp-3));
+    max-height: calc(100vh - var(--topbar-h) - var(--in-band-h) - var(--sp-6));
+  }
+}

@@ -13,9 +13,17 @@
  *  - HISTORY   P7   GET /api/artifacts/vol.surface_history/latest (+ tables)
  * The expiry list (GET /api/options/expiries/{t}) gates every chain view; without it those
  * views say INSUFFICIENT DATA and list what they compute. Page-local code in ./volatility/.
+ *
+ * The page is an <Instrument> (src/instrument): the band's figure is the smiles, one line per listed expiry
+ * (the surface's fitted implied vol against strike as a share of spot), or the realized cone when no chain can
+ * be read; the reading (./volatility/VolRail) sits beside it and both stay as the tabs change. One selection
+ * (`?sel=`, ./volatility/sel.ts) names an expiry's slice or a cone horizon (`h:21`); selecting an expiry also
+ * moves `?expiry=`, so the chain views show it.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Page, Panel, StatGrid, StatTile, Tabs, TickerInput, useTabParam, type TabItem } from "../components";
+import { Instrument, Scope, SEL_PARAM, useSelection, type Axis } from "../instrument";
 import { isDataUnavailable } from "../lib/api";
 import { fmtDate, fmtNum, fmtPct } from "../lib/format";
 import { usePortfolio } from "../lib/portfolio";
@@ -27,7 +35,10 @@ import { ForecastsView } from "./volatility/Forecasts";
 import { HistoryView } from "./volatility/History";
 import { ImpliedTab } from "./volatility/ImpliedTab";
 import { ESTIMATOR_SHORT, INFO } from "./volatility/info";
+import { CONE_IDS, FORWARD, REALIZED, SPOT, coneLines, coneMarks, horizonOf, realizedNow, smileLines, smileMarks, ties } from "./volatility/model";
 import { RealizedTab, WINDOWS, YEARS } from "./volatility/RealizedTab";
+import { VolSelContext } from "./volatility/sel";
+import { VolRail } from "./volatility/VolRail";
 import { buildPreset } from "./volatility/Strategy";
 import { ExpirySelect, LiveOnly, Readline, defaultExpiry, fmtDays, fmtVolPts, useChain, useCommitted, useDensity, useExpiries, useRealized, useSurface } from "./volatility/shared";
 import { ESTIMATORS, type Estimator, type LegSpec, type Realized, type StrategyOut, type Surface } from "./volatility/types";
@@ -58,7 +69,31 @@ export default function Volatility() {
   const expiries = useExpiries(ticker);
   const live = !!expiries.data;
   const liveError = expiries.error;
-  const expiry = expiries.data?.expiries.some((e) => e.slice === expiryParam) ? expiryParam : defaultExpiry(expiries.data?.expiries);
+  // ---- the selection: an expiry's slice or a cone horizon. A selected expiry is the one the chain views show.
+  const [sel, setSel] = useSelection();
+  const [, setParams] = useSearchParams();
+  const listed = (slice: string | null) => !!slice && !!expiries.data?.expiries.some((e) => e.slice === slice);
+  const selExpiry = listed(sel) ? (sel as string) : null;
+  const expiry = selExpiry ?? (listed(expiryParam) ? expiryParam : defaultExpiry(expiries.data?.expiries));
+  const pickExpiry = useCallback(
+    (slice: string) =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (prev.get(SEL_PARAM) === slice) next.delete(SEL_PARAM);
+          else {
+            next.set(SEL_PARAM, slice);
+            next.set("expiry", slice);
+          }
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+  const pick = useCallback((id: string) => setSel(id), [setSel]);
+  const selCtx = useMemo(() => ({ sel, pickExpiry, pick }), [sel, pickExpiry, pick]);
+  const onScope = useCallback((id: string | null) => (id == null || horizonOf(id) != null ? setSel(id) : pickExpiry(id)), [setSel, pickExpiry]);
   const surface = useSurface(ticker, live);
   const chain = useChain(ticker, expiry, +spread || 0.5, live && (tab === "surface" || tab === "chain"));
   const density = useDensity(ticker, expiry, live && tab === "density");
@@ -94,7 +129,22 @@ export default function Volatility() {
     { id: "forecasts", label: "Forecasts · P2" },
     { id: "history", label: "History · P7" },
   ];
-  const sel = expiries.data?.expiries.find((e) => e.slice === expiry);
+  const cur = expiries.data?.expiries.find((e) => e.slice === expiry);
+
+  // ---- the band's figure: the smiles when a chain is live, the realized cone otherwise
+  const s = surface.data;
+  const r = realized.data;
+  const waiting = expiries.isLoading || (live && surface.isLoading);
+  const rv = useMemo(() => realizedNow(r), [r]);
+  const smiles = useMemo(() => smileLines(s), [s]);
+  const onSmiles = smiles.length > 0;
+  const lines = useMemo(() => (onSmiles ? smiles : waiting ? [] : coneLines(r?.cone)), [onSmiles, smiles, waiting, r]);
+  const marks = useMemo(() => (onSmiles ? smileMarks(s, sel, rv, (v) => fmtNum(v, 2)) : waiting ? [] : coneMarks(r?.cone)), [onSmiles, s, sel, rv, waiting, r]);
+  const links = useMemo(() => ties(sel, onSmiles ? [SPOT, FORWARD, REALIZED] : CONE_IDS), [sel, onSmiles]);
+  const xAxis = useMemo<Axis>(() => (onSmiles ? { label: "strike, as a share of spot", fmt: (v) => fmtPct(v, 0) } : { label: "horizon, trading sessions", fmt: (v) => fmtNum(v, 0) }), [onSmiles]);
+  const yAxis = useMemo<Axis>(() => ({ label: onSmiles ? "implied volatility, a year" : "realized volatility, a year", fmt: (v) => fmtPct(v, 0) }), [onSmiles]);
+  const anyFail = onSmiles && smiles.some((l) => l.tone === "neg");
+  const goTo = useCallback((t: "surface" | "chain" | "density") => setTab(t), [setTab]);
 
   return (
     <Page
@@ -123,20 +173,54 @@ export default function Volatility() {
         </div>
       }
     >
-      <Snapshot realized={realized} surface={surface.data} sel={sel ? { dte: sel.dte, move: surface.data?.term_structure.find((r) => r.slice === sel.slice)?.implied_move ?? null } : null} />
+     <VolSelContext.Provider value={selCtx}>
+      <Instrument
+        selected={sel != null}
+        scope={
+          <Scope
+            ariaLabel={onSmiles ? `${ticker} implied volatility by strike, one line per expiry` : `${ticker} realized volatility cone by horizon`}
+            x={xAxis}
+            y={yAxis}
+            lines={lines}
+            marks={marks}
+            links={links}
+            sel={sel}
+            onSelect={onScope}
+            empty={waiting || realized.isLoading ? `Reading ${ticker}'s option chain…` : "No smile and no cone to draw: neither the option chain nor the price history could be read."}
+            legend={
+              onSmiles ? (
+                <>
+                  <span>line: one expiry's fitted smile</span>
+                  <span>rule: spot{selExpiry ? " and the expiry's forward" : ""}</span>
+                  {rv && <span>dashed: realized over {rv.window} sessions</span>}
+                  {anyFail && <span className="neg">fails the butterfly check</span>}
+                </>
+              ) : (
+                <>
+                  <span>line: today's realized volatility by horizon</span>
+                  <span>dashed: the percentiles of its history</span>
+                  <span>no live chain, so no smiles</span>
+                </>
+              )
+            }
+          />
+        }
+        rail={<VolRail ticker={ticker} sel={sel} surface={s} realized={r} chain={{ loading: waiting, error: liveError ?? surface.error }} realizedState={{ loading: realized.isLoading, error: realized.error }} goTo={goTo} />}
+      >
+      <Snapshot realized={realized} surface={surface.data} sel={cur ? { dte: cur.dte, move: surface.data?.term_structure.find((row) => row.slice === cur.slice)?.implied_move ?? null } : null} />
 
       <div className="vx-tabbar">
         <Tabs items={tabs} value={tab} onChange={setTab} />
         {LIVE_TABS.includes(tab) && expiries.data && (
           <div className="vx-tabbar-tools">
-            <ExpirySelect expiries={expiries.data.expiries} value={expiry} onChange={setExpiry} />
-            {sel && (
+            <ExpirySelect expiries={expiries.data.expiries} value={expiry} onChange={(v) => (selExpiry ? pickExpiry(v) : setExpiry(v))} />
+            {cur && (
               <Readline
                 items={[
-                  { k: "F", v: fmtNum(sel.forward, 2) },
-                  { k: "r", v: fmtPct(sel.rate, 2) },
-                  { k: "q", v: fmtPct(sel.div_yield, 2) },
-                  { k: "T", v: fmtDays(sel.dte) },
+                  { k: "F", v: fmtNum(cur.forward, 2) },
+                  { k: "r", v: fmtPct(cur.rate, 2) },
+                  { k: "q", v: fmtPct(cur.div_yield, 2) },
+                  { k: "T", v: fmtDays(cur.dte) },
                 ]}
               />
             )}
@@ -155,6 +239,8 @@ export default function Volatility() {
       {tab === "calculator" && <CalculatorTab ticker={ticker} seed={seedFrom(realized.data)} seedLoading={realized.isLoading} />}
       {tab === "forecasts" && <ForecastsView ticker={ticker} />}
       {tab === "history" && <HistoryView ticker={ticker} />}
+      </Instrument>
+     </VolSelContext.Provider>
     </Page>
   );
 }

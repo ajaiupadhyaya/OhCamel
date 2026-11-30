@@ -13,6 +13,8 @@ import type { ApiError } from "../../lib/api";
 import { fmtNum, fmtPct } from "../../lib/format";
 import { frontierSlices } from "./derive";
 import { INFO, METHOD_CODE } from "./info";
+import { candidateId } from "./model";
+import { useOptSel } from "./sel";
 import { QPanel, sortBy } from "./shared";
 import type { FrontierOut, MethodName, OptimizeOut } from "./types";
 
@@ -84,6 +86,7 @@ function Map({ d, chosen, current, showAssets, showMethods }: { d: FrontierOut; 
 type PRow = { key: string; name: string; ret: number | null; vol: number | null; sharpe: number | null; strong?: boolean; error?: string };
 
 function PointsTable({ d, chosen, current }: { d: FrontierOut; chosen: Mark | null; current: Mark | null }) {
+  const { sel, pick } = useOptSel();
   const rows = useMemo<PRow[]>(() => {
     const out: PRow[] = [];
     if (chosen?.ret != null) out.push({ key: "chosen", name: `CHOSEN · ${chosen.method ? METHOD_CODE[chosen.method] : ""}`, ret: chosen.ret, vol: chosen.vol, sharpe: chosen.sharpe, strong: true });
@@ -109,13 +112,15 @@ function PointsTable({ d, chosen, current }: { d: FrontierOut; chosen: Mark | nu
     { key: "vol", label: "Vol", numeric: true, format: (v) => fmtPct(v, 1), info: INFO.exAnteVol },
     { key: "sharpe", label: "SR", numeric: true, format: (v) => fmtNum(v, 2), info: INFO.exAnteSharpe },
   ];
-  return <DataTable columns={cols} rows={rows} rowKey={(r) => r.key} />;
+  // The row keys are the candidates' own: chosen, current, tangency, gmv, or the method's name.
+  return <DataTable columns={cols} rows={rows} rowKey={(r) => r.key} className="in-pick" isActive={(r) => candidateId(r.key) === sel} onRowClick={(r) => pick(candidateId(r.key))} />;
 }
 
 type CRow = { ticker: string; w: number[] };
 
 /** Rows are assets, columns seven frontier portfolios from lowest to highest vol; cells shade with weight. */
 function Composition({ d }: { d: FrontierOut }) {
+  const { tickers, pick } = useOptSel();
   const slices = useMemo(() => frontierSlices(d.frontier, 7), [d]);
   const order = useMemo(() => sortBy(d.universe.tickers, Object.fromEntries(d.universe.tickers.map((t) => [t, Math.max(...slices.map((p) => Math.abs(p.weights[t] ?? 0)))]))), [d, slices]);
   const rows: CRow[] = order.map((t) => ({ ticker: t, w: slices.map((p) => p.weights[t] ?? 0) }));
@@ -138,5 +143,5 @@ function Composition({ d }: { d: FrontierOut }) {
         }) as Column<CRow>,
     ),
   ];
-  return <DataTable columns={cols} rows={rows} rowKey={(r) => r.ticker} />;
+  return <DataTable columns={cols} rows={rows} rowKey={(r) => r.ticker} className="in-pick" isActive={(r) => tickers.has(r.ticker)} onRowClick={(r) => pick(r.ticker)} />;
 }

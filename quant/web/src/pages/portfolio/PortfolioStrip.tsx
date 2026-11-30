@@ -2,15 +2,19 @@
  * The active portfolio as one ruled strip: name, a composition rule (segment width = |weight|,
  * shorts in ink-3), the holdings with weights, benchmark / notional / invested / window, and
  * RUN · EDIT · SHARE. The shared <PortfolioBuilder/> opens below it.
+ *
+ * With `onPick` (the Portfolio page's selection) each listed holding is a button that picks it, and the picked
+ * holding's segment and name stay lit while the rest dim. Without it the strip is plain, as on Risk.
  */
 import { useState, type CSSProperties } from "react";
 import { PortfolioBuilder } from "../../components";
+import { selClass } from "../../instrument";
 import { fmtCurrency, fmtDate, fmtPct } from "../../lib/format";
 import { grossWeight, totalWeight, usePortfolio } from "../../lib/portfolio";
 
 const MAX_LISTED = 10;
 
-export function PortfolioStrip({ dirty, onRun }: { dirty: boolean; onRun: () => void }) {
+export function PortfolioStrip({ dirty, onRun, sel = null, peers, onPick }: { dirty: boolean; onRun: () => void; sel?: string | null; peers?: ReadonlySet<string>; onPick?: (ticker: string) => void }) {
   const { portfolio: p, shareUrl } = usePortfolio();
   const [open, setOpen] = useState(p.holdings.length === 0);
   const [copied, setCopied] = useState(false);
@@ -39,15 +43,21 @@ export function PortfolioStrip({ dirty, onRun }: { dirty: boolean; onRun: () => 
           </div>
           <div className="pl-comp" role="img" aria-label={`Composition: ${listed.map((h) => `${h.ticker} ${fmtPct(h.weight, 1)}`).join(", ")}`}>
             {listed.map((h) => (
-              <span key={h.ticker} className={`pl-comp-seg ${h.weight < 0 ? "short" : ""}`} style={{ "--grow": Math.abs(h.weight) / gross } as CSSProperties} />
+              <span key={h.ticker} className={`pl-comp-seg ${h.weight < 0 ? "short" : ""}${onPick ? ` ${selClass(sel, h.ticker, peers)}` : ""}`} {...(onPick ? { "data-sel": true } : {})} style={{ "--grow": Math.abs(h.weight) / gross } as CSSProperties} />
             ))}
           </div>
           <div className="pl-comp-legend num">
-            {listed.slice(0, MAX_LISTED).map((h) => (
-              <span key={h.ticker} className="pl-comp-item">
-                {h.ticker} <span className="subtle">{fmtPct(h.weight, 1)}</span>
-              </span>
-            ))}
+            {listed.slice(0, MAX_LISTED).map((h) =>
+              onPick ? (
+                <button key={h.ticker} type="button" data-sel className={`pl-comp-item pl-pick ${selClass(sel, h.ticker, peers)}`} aria-pressed={sel === h.ticker} onClick={() => onPick(h.ticker)}>
+                  {h.ticker} <span className="subtle">{fmtPct(h.weight, 1)}</span>
+                </button>
+              ) : (
+                <span key={h.ticker} className="pl-comp-item">
+                  {h.ticker} <span className="subtle">{fmtPct(h.weight, 1)}</span>
+                </span>
+              ),
+            )}
             {rest.length > 0 && <span className="pl-comp-item subtle">+{rest.length}</span>}
             {hs.length === 0 && <span className="pl-comp-item subtle">NO HOLDINGS</span>}
           </div>

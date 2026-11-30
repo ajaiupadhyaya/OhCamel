@@ -43,3 +43,54 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The day on the clock (DayClock.tsx): the scope's marks, in the instrument's classes. */
+.cp-run {
+  cursor: pointer;
+  outline: none;
+}
+.cp-run:focus-visible .in-hit {
+  stroke: var(--in-bright);
+  stroke-width: 1;
+  stroke-opacity: 0.6;
+}
+.cp-run .in-hit {
+  stroke-width: 0;
+}
+.cp-run .in-bar.neg.on {
+  fill: var(--signal);
+}
+.cp-run .in-bar.cp-hollow {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1;
+}
+.cp-run .in-bar.cp-hollow.on {
+  stroke: var(--in-bright);
+}
+.cp-run .in-bar.cp-hollow.neg {
+  stroke: var(--signal);
+}
+.in-scope-svg .cp-top {
+  pointer-events: none;
+  fill: var(--ink-2);
+}
+.in-scope-svg .cp-top.on {
+  fill: var(--in-bright);
+  font-weight: 600;
+}
+.cp-key {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  vertical-align: -1px;
+  background: var(--ink-2);
+}
+.cp-key.neg {
+  background: var(--signal);
+}
+.cp-key.hollow {
+  background: none;
+  border: 1px solid var(--ink-2);
+}
