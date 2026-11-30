@@ -21,7 +21,7 @@ import type { FocusCam } from "./scene";
 import type { PlacedLabel } from "./scene-labels";
 import { SidePanel } from "./SidePanel";
 import { TopBar } from "./TopBar";
-import { escapeAction, tourDir } from "./keys";
+import { escapeAction, tourDir, traceDir } from "./keys";
 import { STEPS, stepView } from "./tour";
 import type { Run } from "./types";
 import { arrival, viewCam, viewSearch } from "./url";
@@ -29,6 +29,7 @@ import type { StepView, Tab, View } from "./url";
 import { PHONE, REDUCED_MOTION, SIDEWAYS, useMedia } from "./useMedia";
 import { useReplay } from "./useReplay";
 import { useScene } from "./useScene";
+import { useTrace } from "./useTrace";
 import type { GraphIndex, WebMode } from "./web";
 import { WHEEL_IDLE, wheelStep } from "./wheel";
 
@@ -65,6 +66,7 @@ export default function Instrument({ gi, runs, view, now, onLost }: InstrumentPr
     reduced,
   );
   const replay = useReplay(scene, gi, runs, reduced);
+  const trace = useTrace(scene, gi, reduced);
 
   const indexOf = (id: string | null): number | null => (id === null ? null : gi.byId.get(id) ?? null);
   const selected = indexOf(view.sel);
@@ -83,7 +85,9 @@ export default function Instrument({ gi, runs, view, now, onLost }: InstrumentPr
 
   /** Select a node, which opens its reading; null deselects and stays where it is. */
   function select(id: string | null): void {
+    if (id === null && trace.run !== null) return; // a click on empty space, while turning the machine, does not end the test
     replay.stop();
+    trace.stop();
     const v = asked.current;
     if (id !== null) go({ ...v, sel: id, tab: "read" }, "node");
     else if (v.sel !== null) go({ ...v, sel: null }, "keep");
@@ -105,6 +109,7 @@ export default function Instrument({ gi, runs, view, now, onLost }: InstrumentPr
 
   const goStep = (step: number): void => {
     replay.stop();
+    trace.stop();
     const k = Math.max(1, Math.min(STEPS.length, step));
     const s = stepAt(k);
     go({ ...asked.current, sel: s.sel, tab: "tour", step: k }, s.cam);
@@ -123,19 +128,35 @@ export default function Instrument({ gi, runs, view, now, onLost }: InstrumentPr
     askPane();
     if (tab === "tour") goStep(asked.current.step);
     else {
+      trace.stop();
       if (tab !== "day") replay.stop();
       go({ ...asked.current, tab }, "keep");
     }
   };
 
   const startReplay = (): void => {
+    trace.stop();
     go({ ...asked.current, sel: null, tab: "day" }, "clock");
     replay.start();
+  };
+
+  /**
+   * The test: follow the selected series, or the usual one, from its feed to the book. The selection steps aside for
+   * it, as it does for the replay, and comes back to nothing: the route stays the test's own.
+   */
+  const startTrace = (): void => {
+    replay.stop();
+    const v = asked.current;
+    // run again from inside a test: the same series, which the selection no longer names
+    const again = trace.run ? gi.out.nodes[trace.run.route.path[trace.run.route.subject]]?.id : undefined;
+    if (!trace.start(again ?? v.sel, { runs, now })) return;
+    if (v.sel !== null) go({ ...v, sel: null }, "keep");
   };
 
   /** The address changed, or the page has just loaded: go where it says. */
   const arrive = (): void => {
     replay.stop();
+    trace.stop();
     const v = asked.current;
     const a = arrival(v, stepAt(v.step));
     go(a.view, a.cam);
@@ -149,13 +170,24 @@ export default function Instrument({ gi, runs, view, now, onLost }: InstrumentPr
     const typing = isTypingTarget(e.target as HTMLElement | null);
     if (e.key === "Escape") {
       const overlay = document.querySelector(".oc-cmd, .oc-keymap, .mx-pages[open]") !== null;
-      const action = escapeAction({ overlay, handled: e.defaultPrevented, typing, replaying: replay.playing, selected: asked.current.sel !== null });
-      if (action === "stop-replay") replay.stop();
+      const action = escapeAction({ overlay, handled: e.defaultPrevented, typing, replaying: replay.playing || trace.run !== null, selected: asked.current.sel !== null });
+      if (action === "stop-replay") {
+        replay.stop();
+        trace.stop();
+      }
       else if (action === "deselect") select(null);
       return;
     }
+    if (e.defaultPrevented || typing) return;
+    if (trace.run !== null) {
+      const way = traceDir(e.key);
+      if (way === 0) return;
+      e.preventDefault();
+      trace.go(trace.run.at + way);
+      return;
+    }
     const dir = tourDir(e.key);
-    if (dir === 0 || e.defaultPrevented || typing || asked.current.tab !== "tour") return;
+    if (dir === 0 || asked.current.tab !== "tour") return;
     e.preventDefault();
     stepBy(dir);
   };
@@ -163,8 +195,8 @@ export default function Instrument({ gi, runs, view, now, onLost }: InstrumentPr
   const wheelState = useRef(WHEEL_IDLE);
   const onWheel = (e: WheelEvent): void => {
     e.preventDefault();
-    if (asked.current.tab !== "tour") {
-      scene?.zoom(e.deltaY);
+    if (asked.current.tab !== "tour" || trace.run !== null) {
+      scene?.zoom(e.deltaY); // the test moves on by itself, so the wheel is free to look closer
       return;
     }
     const { state, dir } = wheelStep(wheelState.current, e.deltaY, e.timeStamp);
@@ -220,6 +252,11 @@ export default function Instrument({ gi, runs, view, now, onLost }: InstrumentPr
   useEffect(() => {
     if (phone && view.tab !== "tour") sheet.current?.scrollTo({ top: 0 });
   }, [phone, view.sel, view.tab]);
+  // each step of the test is read from its top
+  const traceAt = trace.run?.at;
+  useEffect(() => {
+    if (phone && traceAt !== undefined) sheet.current?.scrollTo({ top: 0 });
+  }, [phone, traceAt]);
   useEffect(() => {
     if (!paneWanted.current || asked.current.tab !== view.tab) return;
     paneWanted.current = false;
@@ -256,7 +293,7 @@ export default function Instrument({ gi, runs, view, now, onLost }: InstrumentPr
         {selected !== null && !(phone && view.tab === "tour") && (
           <FocusPanel gi={gi} i={selected} mode={mode} runs={runs} now={now} heading={heading} onSelect={hop} onClose={() => select(null)} />
         )}
-        <SidePanel gi={gi} view={view} runs={runs} now={now} replay={replay} onTab={setTab} onStep={goStep} onSelect={hop} onReplay={startReplay} onStopReplay={replay.stop} phone={phone} />
+        <SidePanel gi={gi} view={view} runs={runs} now={now} replay={replay} onTab={setTab} onStep={goStep} onSelect={hop} onReplay={startReplay} onStopReplay={replay.stop} trace={trace} onTest={startTrace} phone={phone} />
       </div>
       <Legend />
       <Tooltip gi={gi} sink={tip} />

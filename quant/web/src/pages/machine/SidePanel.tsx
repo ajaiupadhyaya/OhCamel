@@ -9,9 +9,12 @@ import { cpuTotal, fin } from "./prose";
 import { reading } from "./readings";
 import { Paras } from "./Segs";
 import { STEPS } from "./tour";
+import { subjectName, traceSubject } from "./trace";
+import { TraceBar, TracePane } from "./TracePane";
 import type { Run } from "./types";
 import type { Tab, View } from "./url";
 import { REDUCED_MOTION } from "./useMedia";
+import type { TraceApi } from "./useTrace";
 import type { GraphIndex } from "./web";
 
 const TABS: [Tab, string][] = [["tour", "Tour"], ["read", "Reading"], ["day", "The day"]];
@@ -30,14 +33,29 @@ export interface SidePanelProps {
   onSelect(id: string): void;
   onReplay(): void;
   onStopReplay(): void;
+  /** The test, where the page can run one: the machine drawn. While it runs, its step stands in for the tabs. */
+  trace?: Pick<TraceApi, "run" | "hold" | "go" | "pause" | "stop">;
+  onTest?(): void;
   /** The panel is the phone's sheet: the tour is one long read, and the words are for a finger. */
   phone?: boolean;
 }
 
 export function SidePanel(p: SidePanelProps) {
-  const { view, onTab } = p;
+  const { view, onTab, trace, onTest, gi } = p;
+  const who = useMemo(() => {
+    const i = traceSubject(gi, view.sel);
+    return i === null ? null : subjectName(gi, i);
+  }, [gi, view.sel]);
+  if (trace?.run && onTest) {
+    return (
+      <aside className="mx-panel mx-side" aria-label="The machine in words">
+        <TracePane run={trace.run} hold={trace.hold} has={(id) => gi.byId.has(id)} onSelect={p.onSelect} onGo={trace.go} onPause={trace.pause} onStop={trace.stop} onAgain={onTest} />
+      </aside>
+    );
+  }
   return (
     <aside className="mx-panel mx-side" aria-label="The machine in words">
+      {onTest && <TraceBar who={who} onStart={onTest} />}
       <div className="mx-tabs" role="tablist">
         {TABS.map(([tab, word]) => (
           <button key={tab} type="button" role="tab" id={`mx-tab-${tab}`} aria-selected={view.tab === tab} aria-controls="mx-pane" className={view.tab === tab ? "on" : undefined} onClick={() => onTab(tab)}>

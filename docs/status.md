@@ -234,7 +234,7 @@ the `demo` compose profile). The live engine runs the paper desk on the live hos
 
 The front page, `/`, is **The Machine**: the system's own dependency graph, read live from `GET /api/machine`,
 from the world's data through the warehouse, the jobs' 24-hour clock, the products and the strategies to the
-book. It has an eight-step tour, a plain reading of every node and a replay of the day, and `?view=list` holds the
+book. It has an eight-step tour, a test that follows one series from its feed to the book a stop at a time ("Run a test"), a plain reading of every node and a replay of the day, and `?view=list` holds the
 same content without WebGL. The endpoint serves its last good build and refreshes it in the background; its runs
 are read on every request and move live through `/api/jobs/events`. The Tape moved to `/tape`. The live book
 reaches the page as `book_summary`, a table on the `desk.report` artifact: the kill-switch state and trips, limit

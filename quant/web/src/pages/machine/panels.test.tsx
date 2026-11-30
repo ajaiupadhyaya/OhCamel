@@ -5,6 +5,7 @@ import { FIXTURE, FIXTURE_BROKEN, FIXTURE_NO_SUMMARY } from "./fixture";
 import { FocusPanel } from "./FocusPanel";
 import { SidePanel, type SidePanelProps } from "./SidePanel";
 import { STEPS } from "./tour";
+import { traceRoute, traceSteps } from "./trace";
 import type { MachineOut } from "./types";
 import type { Tab } from "./url";
 import { indexGraph, type WebMode } from "./web";
@@ -299,5 +300,43 @@ describe("the commit SHA (the owner's ruling, 2026-11-20)", () => {
 
   it("renders it only when the field is present", () => {
     expect(focus(FIXTURE, "p:farm.sweep")).toContain(sha.slice(0, 7));
+  });
+});
+
+describe("SidePanel and the test", () => {
+  const gi = indexGraph(FIXTURE);
+  const base = {
+    gi, view: { sel: null, tab: "tour" as Tab, step: 1, list: false }, runs: FIXTURE.runs, now: NOW,
+    replay: { playing: false, held: null, clock: createRef<HTMLSpanElement>() },
+    onTab: quiet, onStep: quiet, onSelect: quiet, onReplay: quiet, onStopReplay: quiet,
+  };
+  const idle = { run: null, hold: null, go: quiet, pause: quiet, stop: quiet };
+
+  it("offers the test above the tabs, naming the series it will follow", () => {
+    const html = renderToStaticMarkup(<SidePanel {...base} trace={idle} onTest={quiet} />);
+    expect(html).toContain("Run a test");
+    expect(html).toContain("Follow NVDA from the outside world to the book");
+    expect(html.indexOf("Run a test")).toBeLessThan(html.indexOf('role="tablist"'));
+    const spy = renderToStaticMarkup(<SidePanel {...base} view={{ ...base.view, sel: "d:SPY" }} trace={idle} onTest={quiet} />);
+    expect(spy).toContain("Follow SPY from");
+  });
+
+  it("offers no test where the page cannot run one", () => {
+    expect(renderToStaticMarkup(<SidePanel {...base} />)).not.toContain("Run a test");
+  });
+
+  it("shows each step of a running test in place of the tabs, and prints no empty value", () => {
+    const route = traceRoute(gi, gi.byId.get("d:NVDA")!)!;
+    const steps = traceSteps(gi, route, { runs: FIXTURE.runs, now: NOW });
+    steps.forEach((s, at) => {
+      const html = renderToStaticMarkup(<SidePanel {...base} trace={{ ...idle, run: { who: "NVDA", route, steps, at, paused: false }, hold: 9000 }} onTest={quiet} />);
+      expect(html, s.key).not.toContain('role="tablist"');
+      expect(html, s.key).toContain(s.kicker);
+      expect(html, s.key).toContain("end test");
+      expect(html, s.key).not.toMatch(CLEAN);
+    });
+    const last = renderToStaticMarkup(<SidePanel {...base} trace={{ ...idle, run: { who: "NVDA", route, steps, at: steps.length - 1, paused: false } }} onTest={quiet} />);
+    expect(last).toContain("run it again");
+    expect(last).not.toContain("pause");
   });
 });
