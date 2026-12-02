@@ -97,8 +97,19 @@ scripts/check-done.sh --strict \
     --atlas "$D/artifacts/risk.mc_atlas/$(ls -t "$D/artifacts/risk.mc_atlas" | head -n 1)" \
     --surface "$D/artifacts/vol.surface_league/$(ls -t "$D/artifacts/vol.surface_league" | head -n 1)" \
     --warehouse "$(ls -dt ~/Backups/ohcamel/warehouse/*/ | head -n 1)" \
+    --regen-on ohcamel \
     --ledger https://ohcamel.ajaiupadhyaya.com/api/ledger
 ```
+
+`--regen-on ohcamel` (since 2026-12-01) runs check 5's two regenerates on the droplet, in the quant image each
+artifact's manifest names: one container per artifact, no network, the droplet's own artifact and its own export of
+`--warehouse`'s day mounted read-only, the re-run in the container's scratch. It is how check 5 can be `ok` at all:
+the atlas' GJR fits move by about 1e-6 between the droplet (Linux, x86-64) and the laptop (macOS, arm64), and the
+comparison is at 1e-9, as `tools/regenerate.py` says when it differs. Run it when the worker is idle (restoring the
+export takes about 1.3 GB beside the worker's own 1.3 GB cap on a 4 GB droplet; seven minutes for the atlas). Without
+the flag the regenerates run on the laptop, as before. **The export must be the first one AFTER the artifacts**: the
+20:00 ET atlas and the 21:10 ET surface league regenerate from the 01:30 ET export of the next morning, so run the
+command after that export, with the artifacts of the evening before it (not with artifacts made after it).
 
 The script's own code (this `scripts/check-done.sh`, the probe and `journal-subledger`) is in the checkout and needs no deploy, but checks 3, 5 and 7 read artifacts and a ledger the droplet made: check 3 needs a farm artifact that carries `capacity_usd`, fill `open` and the trial ledger (Stage 2), check 5 needs the regenerable artifacts made by a sha that has `tools/regenerate.py` (Stage 3), and check 7 needs the served `/api/ledger` (Task 5.1). Those exist on the droplet only after a deploy at or after `b5fabac`, which the `594df16` hold forbids until INC-02 is approved, and then a nightly run at that sha. Until then those lines honestly read `FAIL` or `not checked`. The checkout must be at the sha the artifacts were made by, or `tools/regenerate.py` refuses (exit 3). Run it from the
 laptop's `quant` environment (`quant/.venv`), and build the soak first (`make test`) so check 1 runs the suite.
@@ -151,12 +162,15 @@ the deployed `59c0a9f`; journal copy `desk-2026-12-01.db`, export `warehouse/202
   the warehouse (`readers.warehouse_fred`: every series stored, and the history reaches the window's end or the
   last ingest is within the dataset's 30 hours), else from FRED with the reason. The pages' path is unchanged.
 
+- **Not portable across platforms** (found by regenerating a copy of the 2026-11-30 atlas both ways): on the laptop
+  123 of 2,232 member rows moved, the largest by 6.2e-6; on the droplet, in the image that made it, every number
+  matched. So `check-done.sh` has `--regen-on HOST` (above), and check 5 is judged where the artifacts were made.
+
 **Found on the way.** The laptop's `quant/.venv` was gone, so checks 3 to 6 first read `not checked`; rebuilt with
 `uv sync --frozen --extra dev --python 3.12` and the kernels wheel under Rust 1.85
 (`PATH=/opt/homebrew/opt/rustup/bin:$PATH RUSTUP_TOOLCHAIN=1.85-aarch64-apple-darwin`; the default toolchain is
-1.80, which the kernels' crates refuse). **Pairing:** check 5 needs the export taken AFTER the artifact and before
-the next evening's ingests: the 20:00 ET atlas regenerates from the export of 01:30 ET the following morning, not
-from the newest export at 21:00 ET, which predates that evening's bars.
+1.80, which the kernels' crates refuse). The owner's command as written also paired tonight's atlas with last night's export,
+which predates the evening's bars (the pairing rule above).
 
 ### OWNER-PENDING
 

@@ -19,6 +19,9 @@
 #     checked, a stale as_of FAIL;
 #   - check 5 needs --atlas, --surface and --warehouse (the farm is not regenerable: check 3 is its evidence) and names the missing ones; a regenerate exit code is a FAIL naming the
 #     artifact;
+#   - --regen-on HOST runs check 5's regenerates over ssh in the image the manifest names, on the host's own artifact
+#     and export, read-only; the host's exit code is the result, an answer about another artifact is a FAIL, and a
+#     manifest value that is not an id, a kind, a sha or a day is never sent;
 #   - the probe's own FAIL and not-checked lines pass through verbatim, and a probe that prints nothing the script
 #     can read is a FAIL, never an ok;
 #   - read-only: every input file and directory is byte-identical afterwards, and the scratch directory is gone.
@@ -191,6 +194,54 @@ expect "check 5: names exactly what is missing (the farm is not an argument: it 
 run --atlas "$work/in/atlas" --surface "$work/in/surface" --warehouse "$work/in/wh"
 case "$(line 5)" in *": ok") c=0 ;; *) c=1 ;; esac
 expect "check 5: the atlas and the surface are enough; no farm is asked for" "$c"
+
+# ---- check 5 on the host that made the artifacts (--regen-on) ----------------------------------------------------
+# A shim ssh records what it was asked to run and answers as regenerate does; no interpreter is needed here.
+ID_A=01M8T48JYQFMZ90V784VC6P5H4
+ID_S=01M8QNVS6VV23CWMPH6DJD5GG6
+SHA=02409fa7d072ea84e99273eba88a21f7f9a9bf80
+HASH_A=5e4c0057a1ccc7c5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+HASH_S=cfcfb4e70ef9a609bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+mkdir -p "$work/host/atlas" "$work/host/surface" "$work/host/wh"
+printf '{"kind": "risk.mc_atlas", "id": "%s", "code_sha": "%s", "data_hash": "%s"}\n' "$ID_A" "$SHA" "$HASH_A" \
+	>"$work/host/atlas/manifest.json"
+printf '{"kind": "vol.surface_league", "id": "%s", "code_sha": "%s", "data_hash": "%s"}\n' "$ID_S" "$SHA" "$HASH_S" \
+	>"$work/host/surface/manifest.json"
+printf '{"day": "2026-12-02"}\n' >"$work/host/wh/export.json"
+cat >"$work/ssh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SSH_LOG"
+kind=$(printf '%s' "$*" | sed -n 's|.*/data/artifacts/\([a-z_.]*\)/.*|\1|p')
+id=$(printf '%s' "$*" | sed -n 's|.*/data/artifacts/[a-z_.]*/\([0-9A-Z]*\) .*|\1|p')
+case "$kind" in risk.mc_atlas) hash=${SHIM_HOST_HASH_A-5e4c0057a1ccc7c5} rc=${SHIM_HOST_RC_A-0} ;; *) hash=cfcfb4e70ef9a609 rc=${SHIM_HOST_RC_S-0} ;; esac
+echo "regenerate: $kind $id (started 2026-12-02T03:00:00.000Z, data_hash $hash..., seed None, threads 2)"
+if [ "$rc" = 0 ]; then echo "regenerate: every table matches (3 tables, floats within 1e-09)"; else echo "regenerate: MISMATCH"; fi
+exit "$rc"
+EOF
+chmod +x "$work/ssh"
+export CHECK_DONE_SSH="$work/ssh" SSH_LOG="$work/ssh.log"
+host_args=(--atlas "$work/host/atlas" --surface "$work/host/surface" --warehouse "$work/host/wh" --regen-on thehost)
+
+CHECK_DONE_PY="$work/no-such-python" run "${host_args[@]}"
+case "$(line 5)" in *": ok (regenerated on thehost, the platform that made them)") c=0 ;; *) c=1 ;; esac
+expect "regen-on: both regenerates on the host is ok, said so, with no interpreter here" "$c"
+want="thehost docker run --rm --network none --memory 3000m --user 10002:999 --entrypoint python -v ohcamel_quant_data:/data:ro -v /var/backups/ohcamel/warehouse/2026-12-02:/export:ro ghcr.io/ajaiupadhyaya/ohcamel-quant:$SHA -m ohcamel_quant.jobs.regenerate /data/artifacts/risk.mc_atlas/$ID_A --warehouse /export --scratch /tmp/regen"
+expect "regen-on: the host runs the manifest's image on its own artifact and that day's export, read-only, no network" \
+	"$([ "$(sed -n 1p "$SSH_LOG")" = "$want" ] && [ "$(wc -l <"$SSH_LOG" | tr -d ' ')" = 2 ] && echo 0 || echo 1)"
+SHIM_HOST_RC_S=1 run "${host_args[@]}"
+case "$(line 5)" in *"FAIL: regenerate refused or differed: surface (exit 1: regenerate: MISMATCH)") c=0 ;; *) c=1 ;; esac
+expect "regen-on: the host's regenerate exit code is a FAIL naming the artifact" "$c"
+SHIM_HOST_HASH_A=0000000000000000 run "${host_args[@]}"
+case "$(line 5)" in *"FAIL: regenerate refused or differed: atlas (exit 65:"*"this copy's data_hash)") c=0 ;; *) c=1 ;; esac
+expect "regen-on: an answer about another artifact than this copy is a FAIL, never an ok" "$c"
+: >"$SSH_LOG"
+printf '{"kind": "risk.mc_atlas", "id": "x; rm -rf /", "code_sha": "%s", "data_hash": "%s"}\n' "$SHA" "$HASH_A" \
+	>"$work/host/atlas/manifest.json"
+run "${host_args[@]}"
+case "$(line 5)" in *"FAIL: regenerate refused or differed: atlas (exit 64:"*) c=0 ;; *) c=1 ;; esac
+expect "regen-on: a manifest whose id is not an id is refused here" "$c"
+expect "regen-on: ... and nothing about it is sent to the host" "$(grep -q 'rm -rf' "$SSH_LOG" && echo 1 || echo 0)"
+unset CHECK_DONE_SSH
 
 # ---- check 7: the ledger ----------------------------------------------------------------------------------------
 run --ledger "$work/in/ledger-today.json"
