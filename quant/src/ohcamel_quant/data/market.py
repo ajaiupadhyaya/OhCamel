@@ -195,9 +195,14 @@ class MarketData:
 
     def returns(
         self, tickers: list[str], start: date | None = None, end: date | None = None,
-        log: bool = False,
+        log: bool = False, *, warehouse_only: bool = False,
     ) -> Dataset:
         """Daily simple (or log) returns from adj_close on common sessions.
+
+        ``warehouse_only`` is for a batch job whose numbers must regenerate from a
+        warehouse export: with a warehouse present, a request it cannot serve raises
+        ``DataUnavailable`` with the warehouse's reason and no vendor is asked. With
+        no warehouse it changes nothing.
 
         With a warehouse configured (``OHCAMEL_QUANT_WAREHOUSE_PATH``) and its file
         present (an ingest job has run; until then nothing changes), a request
@@ -216,6 +221,9 @@ class MarketData:
             hit, note = warehouse_returns(self.settings, tickers, start, end, log)
             if hit is not None:
                 return hit
+            if warehouse_only:
+                why = (note or "warehouse not used").removesuffix("; served from providers")
+                raise DataUnavailable(f"{why}; no vendor is asked (the job reads the warehouse only)")
         px = self.prices(tickers, start, end)
         r = np.log(px.data).diff() if log else px.data.pct_change()
         provs = list(px.provenance)
@@ -260,9 +268,29 @@ class MarketData:
 
         return fred.fetch_series(ids, start, end, self.settings)
 
-    def treasury_curve(self, start: date | None = None, end: date | None = None) -> Dataset:
+    def treasury_curve(self, start: date | None = None, end: date | None = None, *,
+                       warehouse_first: bool = False) -> Dataset:
         """Constant-maturity par yields in percent; columns are tenors in YEARS
-        (floats, ascending). Rows where every tenor is NaN are dropped."""
+        (floats, ascending). Rows where every tenor is NaN are dropped.
+
+        ``warehouse_first`` (batch jobs pass it, so their read regenerates from an
+        export): the warehouse's ``fred`` table serves when it holds every tenor's
+        series and either reaches ``end`` or its last ingest is fresh (provenance
+        source ``warehouse:fred``); otherwise FRED serves as before and a
+        ``derived`` note says why the warehouse was not used.
+        """
+        wh = self.settings.warehouse_path
+        if warehouse_first and self._reads_warehouse and wh is not None and Path(wh).exists():
+            from ..warehouse.readers import warehouse_fred
+
+            hit, note = warehouse_fred(self.settings, list(TREASURY_SERIES), start, end)
+            if hit is not None:
+                df = hit.data.rename(columns=TREASURY_SERIES)
+                return Dataset(df[sorted(df.columns)].dropna(how="all"), hit.provenance)
+            ds = self.treasury_curve(start, end)
+            if note:
+                ds.provenance.append(Provenance.now("derived", note=note))
+            return ds
         ds = self.fred(list(TREASURY_SERIES), start, end)
         df = ds.data.rename(columns=TREASURY_SERIES)
         df = df[sorted(df.columns)].dropna(how="all")

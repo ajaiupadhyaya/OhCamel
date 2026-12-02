@@ -78,7 +78,7 @@ class CurveMarket:
     def __getattr__(self, name):
         return getattr(self._market, name)
 
-    def treasury_curve(self, start=None, end=None):
+    def treasury_curve(self, start=None, end=None, *, warehouse_first=False):
         from ohcamel_quant.data.base import Provenance
         from ohcamel_quant.data.market import Dataset
 

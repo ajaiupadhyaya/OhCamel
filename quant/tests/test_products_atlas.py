@@ -43,6 +43,38 @@ def test_members_without_history_get_a_reason_not_a_number(market):
     assert pd.isna(m.loc["NOPE", "var"]) and m.loc["NOPE", "reason"]
 
 
+def test_a_member_the_warehouse_cannot_serve_is_a_reason_and_no_vendor_is_asked(market, tmp_path, monkeypatch):
+    # The droplet's WBD, 2026-12-01: one stale bar in the warehouse, so the read fell through to Yahoo and the
+    # artifact could not be regenerated from an export (check-done 5). A member is read from the warehouse only.
+    from datetime import UTC, datetime
+
+    from ohcamel_quant.config import Settings
+    from ohcamel_quant.data.market import MarketData
+    from ohcamel_quant.jobs.provenance import Recorder, RecordingMarket
+    from ohcamel_quant.warehouse import freshness
+    from ohcamel_quant.warehouse.db import open_rw
+    from ohcamel_quant.warehouse.fixture_db import build_fixture_warehouse
+
+    wh = build_fixture_warehouse(tmp_path / "wh.duckdb", requested_start="1990-01-01")   # full history asked for
+    with open_rw(wh) as con:   # QQQ stops trading in March; SPY goes on to the fixtures' last session
+        con.execute("DELETE FROM bars_daily WHERE ticker = 'QQQ' AND date > DATE '2026-03-02'")
+        con.execute("UPDATE ingest_log SET data_asof = DATE '2026-03-02' WHERE dataset = 'bars_daily' AND key = 'QQQ'")
+    monkeypatch.setattr(freshness, "_now", lambda: datetime(2026, 6, 2, 14, 0, tzinfo=UTC))
+    rec = Recorder()
+    m = RecordingMarket(MarketData(Settings(offline=True, data_dir=tmp_path, warehouse_path=wh)), rec)
+    c = JobContext(job_id="t", params={}, threads=1, progress_fn=lambda f, m: None, cancelled_fn=lambda: False,
+                   _market=m._market, recorder=rec)
+    spec = atlas.run({"n_paths": 5_000, "member_paths": 5_000, "members": ["SPY", "QQQ"]}, c)
+    mem = spec.tables["members"].set_index("ticker")
+    assert (mem.loc["SPY", "var"] > 0).all(), mem.loc["SPY", "reason"]
+    assert pd.isna(mem.loc["QQQ", "var"])
+    assert "stale: QQQ (data_asof 2026-03-02)" in mem.loc["QQQ", "reason"] and "no vendor" in mem.loc["QQQ", "reason"]
+    member_reads = [r for r in rec.reads if r["name"].startswith('market.returns{"args":[["')
+                    and "warehouse_only" in r["name"]]
+    assert [r["source"] for r in member_reads] == ["warehouse:fixture:alpaca"]   # SPY's; QQQ's read never happened
+    assert all(r["regenerable"] for r in member_reads)
+
+
 def test_members_are_fhs_only_at_the_member_alphas(market, monkeypatch):
     """Members store FHS rows at 97.5% and 99%, 1 and 10 days, and nothing else is computed for them."""
     from ohcamel_quant import kernels

@@ -280,3 +280,82 @@ def test_the_factor_screen_carries_its_repairs_and_reads_nothing_after_its_windo
     assert repairs == ["QQQ: split-adjusted 4:1 before 2019-06-03 (vendor adj_close did not absorb it)"]
     got = fields["close"]["QQQ"].dropna()
     assert (got.pct_change().dropna().abs() < 0.30).all() and got.index[-1] <= FS.W.EXPLORATION_END
+
+
+# ---------------------------------------------------------------- batch reads that must regenerate (Task 3.3)
+def test_warehouse_only_returns_never_ask_a_vendor(tmp_path, wh, monkeypatch):
+    # Stale (as in test_returns_fall_back_when_stale): the default path serves the provider's bars; a batch
+    # job's warehouse_only read is refused with the warehouse's reason instead, so no export-less read is made.
+    pin(monkeypatch, datetime(2026, 6, 10, 14, 0, tzinfo=UTC))
+    m = market(tmp_path, wh)
+    monkeypatch.setattr(MarketData, "ohlcv", lambda *a, **k: pytest.fail("a vendor was asked"))
+    with pytest.raises(readers.DataUnavailable, match=r"stale: SPY \(data_asof 2026-06-01\).*no vendor is asked"):
+        m.returns(["SPY"], start=FIRST, warehouse_only=True)
+
+
+def test_warehouse_only_returns_serve_what_the_warehouse_holds_and_need_no_warehouse(tmp_path, wh, monkeypatch):
+    pin(monkeypatch, datetime(2026, 6, 2, 14, 0, tzinfo=UTC))
+    got = market(tmp_path, wh).returns(["SPY"], start=FIRST, warehouse_only=True)
+    assert [p.source for p in got.provenance] == ["warehouse:fixture:alpaca"]
+    bare = MarketData(Settings(offline=True, data_dir=tmp_path)).returns(["SPY"], start=FIRST, warehouse_only=True)
+    assert bare.provenance[0].source == "fixture:alpaca"   # no warehouse configured: nothing changes
+
+
+def _store_curve(wh, days, *, ran_at):
+    from ohcamel_quant.data.market import TREASURY_SERIES
+    with open_rw(wh) as con:
+        con.execute("DELETE FROM fred")
+        con.execute("DELETE FROM ingest_log WHERE dataset = 'fred'")   # the fixture build's own run
+        for i, sid in enumerate(TREASURY_SERIES):
+            for d in days:
+                if sid == "DGS1MO" and d == days[0]:
+                    continue                    # one tenor has no value that day: NaN in the frame, not a lost row
+                con.execute("INSERT INTO fred VALUES (?, ?, ?, ?)", [sid, d, 4.0 + 0.01 * i, ran_at])
+        log_row(con, "fred", "*", "ok", 0, json.dumps({}), days[-1], ran_at=ran_at)
+
+
+def test_treasury_curve_reads_the_warehouse_first_for_a_batch_job(tmp_path, wh, monkeypatch):
+    days = [date(2026, 5, 28), date(2026, 5, 29), date(2026, 6, 1)]
+    _store_curve(wh, days, ran_at=datetime(2026, 6, 2, 11, 0))
+    pin(monkeypatch, datetime(2026, 7, 1, 14, 0, tzinfo=UTC))    # a month on: stale, but the window is history
+    m = market(tmp_path, wh)
+    monkeypatch.setattr(MarketData, "fred", lambda *a, **k: pytest.fail("FRED was asked"))
+    ds = m.treasury_curve(date(2026, 5, 1), date(2026, 5, 29), warehouse_first=True)
+    assert [p.source for p in ds.provenance] == ["warehouse:fred"]
+    assert list(ds.data.columns) == sorted(ds.data.columns) and len(ds.data.columns) == 11
+    assert [d.date() for d in ds.data.index] == days[:2] and ds.data.index.name == "date"
+    assert np.isnan(ds.data.iloc[0, 0]) and ds.data.iloc[1, 0] == 4.0      # 1-month tenor: column 1/12
+    assert ds.data.iloc[1, -1] == pytest.approx(4.10)                       # 30-year: the eleventh series
+
+
+def test_treasury_curve_falls_back_to_fred_with_the_reason(tmp_path, wh, monkeypatch):
+    days = [date(2026, 5, 29), date(2026, 6, 1)]
+    _store_curve(wh, days, ran_at=datetime(2026, 6, 2, 11, 0))
+    m = market(tmp_path, wh)
+    asked = []
+
+    def fred(self, ids, start=None, end=None):
+        from ohcamel_quant.data.base import Provenance
+        from ohcamel_quant.data.market import Dataset
+        asked.append(tuple(ids))
+        return Dataset(pd.DataFrame({s: [4.0] for s in ids}, index=pd.DatetimeIndex(["2026-06-09"], name="date")),
+                       [Provenance.now("fred")])
+
+    monkeypatch.setattr(MarketData, "fred", fred)
+    # the window ends past the stored history and the last ingest is 8 days old (the rule is 30 h)
+    pin(monkeypatch, datetime(2026, 6, 10, 14, 0, tzinfo=UTC))
+    ds = m.treasury_curve(date(2026, 5, 10), date(2026, 6, 9), warehouse_first=True)
+    assert len(asked) == 1 and [p.source for p in ds.provenance] == ["fred", "derived"]
+    assert "stored to 2026-06-01" in ds.provenance[-1].detail["note"]
+    # ... but a fresh ingest (3 h old) serves the same window from the warehouse: FRED publishes a day late
+    pin(monkeypatch, datetime(2026, 6, 2, 14, 0, tzinfo=UTC))
+    ds = m.treasury_curve(date(2026, 5, 10), date(2026, 6, 2), warehouse_first=True)
+    assert len(asked) == 1 and [p.source for p in ds.provenance] == ["warehouse:fred"]
+    # a tenor the warehouse does not hold: FRED, named
+    with open_rw(wh) as con:
+        con.execute("DELETE FROM fred WHERE series = 'DGS30'")
+    ds = m.treasury_curve(date(2026, 5, 10), date(2026, 5, 29), warehouse_first=True)
+    assert len(asked) == 2 and "not in warehouse: DGS30" in ds.provenance[-1].detail["note"]
+    # and without the flag nothing reads the warehouse (the pages' path is unchanged)
+    m.treasury_curve(date(2026, 5, 10), date(2026, 5, 29))
+    assert len(asked) == 3

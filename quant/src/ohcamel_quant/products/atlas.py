@@ -35,8 +35,12 @@ def _books() -> dict[str, dict[str, Any]]:
     return BOOKS
 
 
-def _returns(ctx: Any, tickers: list[str]) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
-    ds = ctx.market.returns(tickers)  # full history (warehouse first), then the last LOOKBACK common sessions
+def _returns(ctx: Any, tickers: list[str], *, warehouse_only: bool = False
+             ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    # full history (warehouse first), then the last LOOKBACK common sessions. A member is read with
+    # ``warehouse_only``: a name the warehouse cannot serve (stale since a delisting, say) is a row with that
+    # reason, never a vendor's answer, which no export holds and so could not be regenerated (Task 3.3).
+    ds = ctx.market.returns(tickers, warehouse_only=True) if warehouse_only else ctx.market.returns(tickers)
     r = ds.data[tickers].dropna().tail(LOOKBACK)
     if len(r) < MIN_OBS:
         raise DataUnavailable(f"{', '.join(tickers)}: {len(r)} common sessions (< {MIN_OBS})")
@@ -89,7 +93,7 @@ def run(params: dict[str, Any], ctx: Any) -> ArtifactSpec:
         if u in ("sp500", "ndx100"):
             surv = SURVIVORSHIP
         try:
-            r, _ = _returns(ctx, [t])
+            r, _ = _returns(ctx, [t], warehouse_only=True)
             br = mc_risk.book_risk(r, np.array([1.0]), n_paths=int(p["member_paths"]), seed=seed,
                                    threads=ctx.threads, alphas=MEMBER_ALPHAS, horizons=(1, 10),
                                    methods=MEMBER_METHODS)

@@ -116,6 +116,48 @@ The same steps are in [`runbooks/desk.md`](runbooks/desk.md).
 7. the site says what is true today (ledger as_of): not checked: no ledger given (--ledger FILE or URL: the /api/ledger answer)
 ```
 
+**The first run against the droplet's data** (2026-12-01 21:50 ET, by the agent's scheduled run, on a worktree at
+the deployed `59c0a9f`; journal copy `desk-2026-12-01.db`, export `warehouse/2026-12-01`, atlas
+`01M8T48JYQFMZ90V784VC6P5H4`, farm `01M8QW577A1YPPDJQ7W5STY9KZ`, surface league `01M8QNVS6VV23CWMPH6DJD5GG6`):
+
+```
+1. the desk can be left alone (soak: trip, reduce, restart tripped): ok
+2. the record is true (the desk's sub-ledger rule on a journal copy): ok (shares: the dollar half is not checked: the journal does not hold what moved the account's equity outside the strategies' names)
+3. the farm is scored as traded (fill open, gross 1, capacity, trials): ok
+4. the live experiment can reject something (INC-02 approved, pooled_test): ok
+5. every published number regenerates (atlas, surface): FAIL: regenerate refused or differed: 01M8T48JYQFMZ90V784VC6P5H4 (exit 2:   - market.returns{"args":[["WBD"]],"kwargs":{}}  (source: derived,yahoo)) 01M8QNVS6VV23CWMPH6DJD5GG6 (exit 2:   - market.treasury_curve{"args":["2026-10-19","2026-11-18"],"kwargs":{}}  (source: fred))
+6. every formula fits its instrument (SPY densities, put/call IV, vol target): ok
+7. the site says what is true today (ledger as_of): ok
+```
+
+**It is not finished, for two reasons.**
+
+- **The desk is not trading INC-02.** Monday's steps (item 00's *Left*) were never done: no scheduled task for them
+  exists on the laptop (`~/.claude/scheduled-tasks/` has no `ohcamel-record-flatten-lift-halt`), the live log has
+  no `owner's flatten` line, the journal's last fills are 2026-11-05, the pre-registration's
+  `Roster-6(a) flatten completed:` line is empty, and the switch still reads `halted` on the owner's 2026-11-16
+  reason. The flatten is refused outside the regular session, so it could not be done at 21:00 ET, and the halt is
+  not lifted before the flatten (Roster-6(a)). Seven `ok` lines would still not be the finish while this stands.
+- **Check 5 failed on two reads no export holds**, both fixed the same night (below).
+
+**Check 5's two fixes** (quant only; the engine is untouched):
+
+- `risk.mc_atlas` read each member with `market.returns`, which asks a vendor when the warehouse declines. WBD has
+  one bar in the warehouse (2026-10-05, stale), so the read went to Yahoo and the artifact named a read no export
+  holds. A member is now read with `warehouse_only=True`: a name the warehouse cannot serve is a row with the
+  warehouse's reason, and no vendor is asked. The books' own read is unchanged.
+- `vol.surface_league` and `vol.surface_history` took the Treasury curve from FRED itself, though the warehouse's
+  `fred` table holds all eleven tenors. `MarketData.treasury_curve(..., warehouse_first=True)` now serves it from
+  the warehouse (`readers.warehouse_fred`: every series stored, and the history reaches the window's end or the
+  last ingest is within the dataset's 30 hours), else from FRED with the reason. The pages' path is unchanged.
+
+**Found on the way.** The laptop's `quant/.venv` was gone, so checks 3 to 6 first read `not checked`; rebuilt with
+`uv sync --frozen --extra dev --python 3.12` and the kernels wheel under Rust 1.85
+(`PATH=/opt/homebrew/opt/rustup/bin:$PATH RUSTUP_TOOLCHAIN=1.85-aarch64-apple-darwin`; the default toolchain is
+1.80, which the kernels' crates refuse). **Pairing:** check 5 needs the export taken AFTER the artifact and before
+the next evening's ingests: the 20:00 ET atlas regenerates from the export of 01:30 ET the following morning, not
+from the newest export at 21:00 ET, which predates that evening's bars.
+
 ### OWNER-PENDING
 
 Since 2026-11-27 the agent works this list under the owner's "FULL PERMISSIONS, FULL AUTHORITY" (the finish,
@@ -335,7 +377,7 @@ the synchronous caps), with a per-client cap and rate limit.
 `artifacts/<kind>/<id>/` (immutable, retained per kind), `warehouse.duckdb`, `experiments/EXP-Q01/universe.yaml`
 (after the freeze), `deck/recorder.sqlite`, and the Parquet vendor cache.
 
-**Code and tests.** The Quant suite is <!-- count:quant-tests -->2696<!-- /count --> tests, offline against
+**Code and tests.** The Quant suite is <!-- count:quant-tests -->2701<!-- /count --> tests, offline against
 committed real data and a fixture warehouse, and it passes on the Rust kernels and on the NumPy references. The
 Rust crate, the web app and the deploy scripts have their own suites. CI runs all of them, and
 `scripts/check-counts.sh --verify` holds the published count to pytest's collected count.

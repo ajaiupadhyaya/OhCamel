@@ -19,7 +19,7 @@ reason, so a 20-year store never silently truncates a default or early window.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import numpy as np
@@ -248,6 +248,54 @@ def warehouse_prices(settings: Settings, tickers: list[str], start: date | None,
         return None, None
     bars, note = _warehouse_bars(settings, want, start, end)
     return (bars.prices(want, start, end, field), None) if bars is not None else (None, note)
+
+
+def warehouse_fred(settings: Settings, series: list[str], start: date | None,
+                   end: date | None) -> tuple[Dataset | None, str | None]:
+    """``MarketData.treasury_curve(..., warehouse_first=True)``: the stored FRED levels, one column per series
+    on a ``date`` index (outer-joined, not forward-filled: a date a series has no value for is NaN), or
+    ``(None, reason)``. It serves when every series is stored and either the stored history reaches ``end`` or
+    the dataset's last successful ingest is within its freshness rule (``freshness.FRESHNESS["fred"]``), so a
+    window that ends today is not served from a table nobody has refreshed."""
+    want = list(dict.fromkeys(s.upper().strip() for s in series if s.strip()))
+    if not want:
+        return None, None
+    path = warehouse_path(settings)
+    try:
+        with open_ro(path, timeout_s=RO_TIMEOUT_S) as con:
+            last = dict(con.execute("SELECT series, max(date) FROM fred WHERE list_contains(?, series) "
+                                    "GROUP BY series", [want]).fetchall())
+            missing = [s for s in want if s not in last]
+            if missing:
+                return None, ("warehouse not used (fred: not in warehouse: " + ", ".join(missing)
+                              + "); served from FRED")
+            reach = max(last.values())
+            if end is None or reach < end:
+                ok = con.execute("SELECT max(ran_at) FROM ingest_log WHERE dataset = 'fred' AND key = '*' "
+                                 "AND status IN ('ok', 'partial')").fetchone()[0]
+                age_h = None if ok is None else (fr._now() - ok.replace(tzinfo=UTC)).total_seconds() / 3600.0
+                if age_h is None or age_h > fr.FRESHNESS["fred"]["max_age_h"]:
+                    return None, (f"warehouse not used (fred: stored to {reach}, short of "
+                                  f"{end or 'today'}, and the last successful ingest is "
+                                  f"{'unknown' if age_h is None else f'{age_h:.0f} h old'}); served from FRED")
+            sql, args = "SELECT series, date, value, fetched_at FROM fred WHERE list_contains(?, series)", [want]
+            if start is not None:
+                sql += " AND date >= ?"
+                args.append(start)
+            if end is not None:
+                sql += " AND date <= ?"
+                args.append(end)
+            raw = con.execute(sql + " ORDER BY date, series", args).df()
+    except WarehouseUnavailable as e:
+        return None, f"warehouse not used ({e}); served from FRED"
+    wide = raw.pivot(index="date", columns="series", values="value").reindex(columns=want).astype(float)
+    wide.index = _date_index(wide.index)
+    wide.columns.name = None
+    fetched = raw["fetched_at"].max() if len(raw) else None
+    prov = Provenance(source="warehouse:fred", fetched_at=fetched.isoformat() if pd.notna(fetched) else "",
+                      detail={"dataset": "fred", "path": str(path), "series": want,
+                              "last": str(reach), "rows": int(len(wide))})
+    return Dataset(wide, [prov]), None
 
 
 def _membership(con: Any) -> str:

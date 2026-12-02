@@ -113,7 +113,7 @@ def _chain(con: Any, und: str, asof: str) -> tuple[OptionChain, dict[str, Any]]:
 def _curve(market: Any, asof: str) -> Any:
     """The zero curve as of the snapshot's date (module docstring); raises DataUnavailable or ValueError."""
     day = pd.Timestamp(asof).date()
-    tc = market.treasury_curve(day - timedelta(days=30), day)
+    tc = market.treasury_curve(day - timedelta(days=30), day, warehouse_first=True)   # regenerable (Task 3.3)
     return zero_curve_on(tc.data.dropna(how="all"), pd.Timestamp(day))
 
 
