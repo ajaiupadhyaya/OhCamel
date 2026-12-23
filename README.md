@@ -1,3 +1,6 @@
+ANY LIVE DEPLOYMENTS OF OHCAMEL (THIS PROJECT) HAVE BEEN ARCHIVED. I HAVE TERMINATED THE SERVER RENTAL AS I HAVE ACQUIRED PRIVATE, OWNED SERVER SPACE. NEW TOTAL COST OF THIS PROJECT TO RUN UNTIL THE END OF TIME = $0
+
+
 # OhCamel
 
 [![ci](https://github.com/ajaiupadhyaya/OhCamel/actions/workflows/ci.yml/badge.svg)](https://github.com/ajaiupadhyaya/OhCamel/actions/workflows/ci.yml)
