@@ -88,7 +88,7 @@ export OWL_LDLIBS := -lm -L/opt/homebrew/opt/libomp/lib -lomp
 # repository root would make make declare that target up to date and run
 # nothing -- and for those two the symptom is a server that silently never
 # starts. run-live, serve and demo were the three that had been left out.
-.PHONY: factor kronos-test kronos-forecast kronos-score all build run run-live serve demo stress backtest backtest-crisis options garch test research-test research-reproduce bench propagation coverage fmt clean deps doctor \
+.PHONY: factor kronos-test kronos-forecast kronos-score all build run run-live serve demo stress backtest backtest-crisis options garch test research-test research-reproduce bench propagation browser coverage fmt clean deps doctor \
         check-counts \
         quant-deps quant-dev quant-test quant-live-test quant-web quant-serve quant-image hostd-image kernels-dev \
         research-burst \
@@ -271,6 +271,17 @@ check-counts:
 #   dune exec bench/bench_graph.exe -- -quota 10
 bench:
 	$(OPAM_ENV) && dune exec bench/bench_graph.exe
+
+# The engine as one JavaScript file for a page with no server (browser/README.md),
+# then the check that it publishes what the native engine publishes. Needs
+# js_of_ocaml, which `make deps` does not install:
+#
+#     opam install js_of_ocaml js_of_ocaml-ppx
+#
+# The profile is what turns browser/ on; every other build skips it.
+browser:
+	$(OPAM_ENV) && dune build --profile browser ./browser/ohcamel_web.bc.js ./browser/parity/parity_native.exe
+	node browser/parity/parity.mjs _build/default/browser/ohcamel_web.bc.js _build/default/browser/parity/parity_native.exe
 
 # What each kind of input really recomputes, recorded from the real graph on
 # real closes (docs/perf/propagation_book.csv, from fixtures/ by

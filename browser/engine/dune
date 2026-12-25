@@ -1,0 +1,21 @@
+; lib/'s risk kernel, compiled for the browser: the same source files, copied
+; by dune at build time, never edited and never committed here. The one file
+; that is this directory's own is owl.ml, which stands in for Owl (C and BLAS,
+; so it cannot become JavaScript) under Owl's name.
+;
+; Enabled only under `--profile browser`, so the ordinary build, its tests and
+; CI's opam switch never need js_of_ocaml.
+
+(copy_files
+ (enabled_if
+  (= %{profile} browser))
+ (files
+  ../../lib/{types,config,limits,risk_metrics,vol_estimators,attribution,options,graph,stress,gate,recompute_log,synthetic_book}.ml))
+
+(library
+ (name ohcamel_engine)
+ (enabled_if
+  (= %{profile} browser))
+ (libraries core incremental yojson)
+ (preprocess
+  (pps ppx_jane ppx_yojson_conv)))
