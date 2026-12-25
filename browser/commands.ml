@@ -9,9 +9,7 @@ open Core
 let session : Session.t option ref = ref None
 
 let current () =
-  match !session with
-  | Some s -> s
-  | None -> invalid_arg "no session: send `open` first"
+  match !session with Some s -> s | None -> invalid_arg "no session: send `open` first"
 
 let dispatch ~now_ms (cmd : string) (args : Yojson.Safe.t) : Yojson.Safe.t =
   let open Yojson.Safe.Util in
@@ -31,7 +29,8 @@ let dispatch ~now_ms (cmd : string) (args : Yojson.Safe.t) : Yojson.Safe.t =
           ("state", Session.state s);
         ]
   | "step" -> Session.step (current ())
-  | "price" -> Session.set_price (current ()) ~symbol:(str "symbol") ~price:(number "price")
+  | "price" ->
+      Session.set_price (current ()) ~symbol:(str "symbol") ~price:(number "price")
   | "order" ->
       Session.order (current ()) ~symbol:(str "symbol") ~qty:(number "qty")
         ~fill:(member "fill" args |> to_bool)
@@ -49,9 +48,7 @@ let call ~(now_ms : unit -> float) (line : string) : string =
       let open Yojson.Safe.Util in
       dispatch ~now_ms (member "cmd" request |> to_string) (member "args" request)
     with exn ->
-      let message =
-        match exn with Invalid_argument m -> m | exn -> Exn.to_string exn
-      in
+      let message = match exn with Invalid_argument m -> m | exn -> Exn.to_string exn in
       `Assoc [ ("error", `String message) ]
   in
   Yojson.Safe.to_string reply

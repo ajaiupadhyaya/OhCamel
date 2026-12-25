@@ -5,7 +5,7 @@
 
 open Js_of_ocaml
 
-let now_ms () = Js.to_float (Js.Unsafe.global##.performance##now)
+let now_ms () = Js.to_float Js.Unsafe.global##.performance##now
 let call line = Js.string (Commands.call ~now_ms (Js.to_string line))
 
 let () =
@@ -19,7 +19,7 @@ let () =
   if Js.Optdef.test g##.importScripts then
     Worker.set_onmessage (fun message ->
         Worker.post_message
-          (object%js
-             val id = message##.id
-             val line = call message##.line
-          end))
+          object%js
+            val id = message##.id
+            val line = call message##.line
+          end)

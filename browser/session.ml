@@ -33,12 +33,7 @@ module Window = struct
 
   let all =
     [
-      {
-        id = "covid";
-        csv = Crisis_csv.covid;
-        first = "2020-02-03";
-        last = "2020-06-30";
-      };
+      { id = "covid"; csv = Crisis_csv.covid; first = "2020-02-03"; last = "2020-06-30" };
       { id = "gfc"; csv = Crisis_csv.gfc; first = "2008-08-01"; last = "2009-03-31" };
       {
         id = "rates-2022";
@@ -141,7 +136,9 @@ let num x : json = if Float.is_finite x then `Float x else `Null
 let opt_num = function Some x -> num x | None -> `Null
 let dollars n = num (Notional.to_float n)
 let opt_dollars = function Some n -> dollars n | None -> `Null
-let ran log : json = `List (List.map (Recompute_log.drain log) ~f:(fun (n, _) -> `String n))
+
+let ran log : json =
+  `List (List.map (Recompute_log.drain log) ~f:(fun (n, _) -> `String n))
 
 let breach_json (b : Breach.t) : json =
   let limit = Breach.limit b in
@@ -192,8 +189,7 @@ let state (t : t) : json =
       ("positions", `List positions);
       ("limits", `List (List.map (Graph.Snapshot.breaches s) ~f:breach_json));
       ( "unevaluated",
-        `List
-          (List.map (Graph.Snapshot.unevaluated_limits s) ~f:(fun n -> `String n)) );
+        `List (List.map (Graph.Snapshot.unevaluated_limits s) ~f:(fun n -> `String n)) );
     ]
 
 let topology (t : t) : json =
@@ -276,7 +272,8 @@ let step (t : t) : json =
 
 let symbol_exn t s =
   let symbol = Symbol.of_string s in
-  if Graph.knows_symbol t.graph symbol then symbol else invalid_argf "unknown name %S" s ()
+  if Graph.knows_symbol t.graph symbol then symbol
+  else invalid_argf "unknown name %S" s ()
 
 let set_price t ~symbol ~price : json =
   if not (Float.is_finite price && Float.( > ) price 0.0) then
