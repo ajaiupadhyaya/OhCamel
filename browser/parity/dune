@@ -1,0 +1,30 @@
+; The same commands through the native engine, on the real Owl, so parity.mjs can
+; compare every number the browser build publishes with the one the engine does.
+
+(copy_files
+ (enabled_if
+  (= %{profile} browser))
+ (files ../{session,commands,baseline,crisis_csv}.ml))
+
+(subdir
+ engine
+ (copy_files
+  (enabled_if
+   (= %{profile} browser))
+  (files
+   ../../../lib/{types,config,limits,risk_metrics,vol_estimators,attribution,options,graph,stress,gate,recompute_log,synthetic_book}.ml))
+ (library
+  (name ohcamel_native)
+  (enabled_if
+   (= %{profile} browser))
+  (libraries core incremental yojson owl)
+  (preprocess
+   (pps ppx_jane ppx_yojson_conv))))
+
+(executable
+ (name parity_native)
+ (enabled_if
+  (= %{profile} browser))
+ (libraries ohcamel_native core yojson)
+ (preprocess
+  (pps ppx_jane)))

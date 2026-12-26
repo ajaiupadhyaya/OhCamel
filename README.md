@@ -174,6 +174,9 @@ names a tick costs about 0.5 ms, against 53 ms to recompute everything. It valid
 tests on real crisis windows, and it gates a paper desk's orders against the book's limits. The full write-up is
 [`docs/engine.md`](docs/engine.md); the maths is in [`docs/quant_notes.md`](docs/quant_notes.md).
 
+It also runs in a browser: `make browser` compiles the same source to one JavaScript file and checks it against the
+native engine. See [`browser/README.md`](browser/README.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
